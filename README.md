@@ -25,6 +25,8 @@ Klavierlehrer im Browser: Fallnoten mit sichtbarer Hand, Lernpfad für Lagenwech
 | `src/io.js` | Speicher, Klang, MIDI |
 | `src/main.js`, `src/ui.js` | Ansichten |
 
+Fingersätze ändern: im Spieler einen fallenden Balken nach links oder rechts ziehen, oder ihn antippen und die Zahl wählen. Der Rest der Hand wird neu gerechnet. In den Lektionen ist der Fingersatz fest.
+
 GitHub Pages liefert den Ordner `docs` aus dem Zweig `main` aus. Nach Änderungen in `src/` also bauen und `docs/` mit einchecken.
 
 ## Herkunft

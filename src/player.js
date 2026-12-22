@@ -38,8 +38,9 @@ export function openPlayer(root, song, o) {
     a: o.a ?? 0, b: o.b ?? song.end, aid: o.aid || S.aid, play: false, repeat: false,
   }
   let t = st.a - 0.8, tv = t, W = 0, H = 0, G = null, kh = 0, dead = false, raf = 0, last = 0
-  let groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], handPos = {}, need = new Set(), used = 0
+  let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], handPos = {}, need = new Set(), used = 0
   const down = new Map(), pointers = new Map()
+  let pick = null // offene Fingerwahl: { i, f, x, y, id, drag }
 
   root.innerHTML = `<section class="player" aria-label="Spieler">
     <header>
@@ -54,7 +55,7 @@ export function openPlayer(root, song, o) {
     </header>
     <nav class="secs" aria-label="Abschnitte" id="pl-secs"></nav>
     <canvas id="pl-notes" height="0"></canvas>
-    <div class="stage"><canvas id="pl-stage" aria-label="Fallende Noten über der Klaviatur"></canvas><p class="hint" id="pl-hint" aria-live="polite"></p></div>
+    <div class="stage"><canvas id="pl-stage" aria-label="Fallende Noten über der Klaviatur"></canvas><p class="hint" id="pl-hint" aria-live="polite"></p><div class="pick" id="pl-pick" role="group" aria-label="Finger wählen" hidden></div></div>
     <div id="pl-res"></div>
   </section>`
   const $ = i => root.querySelector('#' + i)
@@ -78,6 +79,7 @@ export function openPlayer(root, song, o) {
 
   // ---- Ablauf ----
   function reset() {
+    closePick()
     const act = song.notes.filter(n => mine(n) && inLoop(n))
     groups = []
     for (const n of act) { const g = groups[groups.length - 1]; if (g && n.s - g.s <= 0.031) g.notes.push(n); else groups.push({ s: n.s, notes: [n], got: new Set(), err: 0, at: 0, lat: 0 }) }
@@ -89,6 +91,9 @@ export function openPlayer(root, song, o) {
     for (let k = 1; k <= lead; k++) clicks.unshift([st.a - k * song.beat, k === lead])
     ci = 0
     t = st.mode === 'tempo' ? st.a - lead * song.beat - 0.15 * st.rate : st.a - 0.5
+    // Warten endet erst, wenn der letzte Ton ausgeklungen ist. In der Schleife zählt das Abschnittsende.
+    const out = Math.max(st.a, ...song.notes.filter(inLoop).map(n => n.e))
+    tail = st.repeat ? Math.min(out, st.b) : out + 0.3
     run = { hit: new Map(), extra: [], miss: new Set(), t0: 0 }
     for (const g of groups) g.at = 0
     flash = []; down.clear()
@@ -123,12 +128,13 @@ export function openPlayer(root, song, o) {
       if (st.mode === 'hoeren' || (!mine(n) && song.hands.length > 1)) tone(n.p, Math.max(0.08, (n.e - n.s) / st.rate), st.mode === 'hoeren' ? 0.7 : 0.4, Math.max(0, (n.s - t) / st.rate))
     }
     if (st.mode === 'tempo') for (const g of groups) { if (g.s > t - 0.25 * st.rate) break; for (const n of g.notes) if (!run.hit.has(n.i) && !run.miss.has(n.i)) run.miss.add(n.i) }
-    const over = st.mode === 'warten' ? gi >= groups.length && t >= Math.min(st.b, (groups.at(-1)?.s ?? 0) + 0.8) : t >= st.b + 0.3
+    const over = st.mode === 'warten' ? gi >= groups.length && t >= tail : t >= st.b + 0.3
     if (over) finish()
   }
 
   function press(p, vel = 0.7) {
     if (dead) return
+    closePick()
     down.set(p, performance.now())
     if (S.remote && p === S.remote) { down.delete(p); if (st.play) pause(); else { if (run?.done) again(); else start() } return }
     if (!st.play || st.mode === 'hoeren') return
@@ -173,7 +179,7 @@ export function openPlayer(root, song, o) {
     const lag = heads.length >= 2 && rest.length >= 3 ? mean(heads) - mean(rest) : 0
     const off = st.mode === 'tempo' && run.hit.size ? mean([...run.hit.values()]) : 0
     const res = { acc, mode: st.mode, hand: st.hand, rate: st.rate, a: st.a, b: st.b, whole: st.a <= (o.a ?? 0) + 0.01 && st.b >= (o.b ?? song.end) - 0.01 }
-    const note = o.onResult?.(res) || ''
+    const { note = '', ok = false, next = false } = o.onResult?.(res) || {}
     if (st.repeat && acc >= 0.9 && st.mode === 'tempo' && st.rate < 1) { st.rate = Math.min(1, +(st.rate + 0.05).toFixed(2)); toast(`${pct(acc)} getroffen. Weiter mit ${Math.round(st.rate * 100)} %.`); again(); return }
     if (st.repeat) { toast(`${pct(acc)} getroffen.`); again(); return }
     const say = []
@@ -181,8 +187,10 @@ export function openPlayer(root, song, o) {
     if (Math.abs(off) > 0.05) say.push(off > 0 ? `Du bist insgesamt etwa ${Math.round(off * 1000)} ms hinter dem Puls.` : `Du bist insgesamt etwa ${Math.round(-off * 1000)} ms zu früh.`)
     if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song, +worst[0])}.`)
     if (!say.length && acc >= 0.95) say.push(st.mode === 'warten' ? 'Sauber. Jetzt im Tempo.' : st.rate < 1 ? 'Sauber. Du kannst schneller werden.' : 'Sauber gespielt.')
+    // Der erste Knopf ist der empfohlene Schritt
+    const acts = [ok && ['exit', 'Weiter'], next && ['tempo', 'Jetzt im Tempo'], worst && ['spot', 'Stelle üben'], ['again', 'Nochmal'], !ok && ['exit', 'Fertig']].filter(Boolean)
     $('pl-res').innerHTML = `<div class="result" role="dialog" aria-label="Ergebnis"><div class="big">${pct(acc)}</div><div><b>${st.mode === 'warten' ? 'ohne Fehlgriff' : 'getroffen'}</b>${say.map(x => `<p>${x}</p>`).join('')}${note ? `<p class="won">${note}</p>` : ''}</div>
-      <div class="acts">${worst ? `<button class="go" data-p="spot" data-bar="${worst[0]}">Stelle üben</button>` : ''}<button class="${worst ? 'tb' : 'go'}" data-p="again">Nochmal</button><button class="tb" data-p="exit">Fertig</button></div></div>`
+      <div class="acts">${acts.map(([k, n], i) => `<button class="${i ? 'tb' : 'go'}" data-p="${k}" data-bar="${worst?.[0] ?? ''}">${n}</button>`).join('')}</div></div>`
     ui()
   }
   const pct = x => Math.round(x * 100) + ' %'
@@ -201,18 +209,22 @@ export function openPlayer(root, song, o) {
     $('pl-sub').textContent = song.bars.length > 1 ? barsOf : song.by || ''
     $('pl-secs').innerHTML = song.sections.length < 2 ? '' : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song.end - 0.01}">Ganz</button>` + song.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barNo(song, s.from)}${s.to > s.from ? '–' + barNo(song, s.to) : ''}</button>`).join('') + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon('loop')} Schleife</button>`
     $('pl-hint').textContent = st.play ? '' : midi.state === 'bereit' ? '' : 'Kein Klavier verbunden. Du kannst die Tasten unten antippen.'
+    if (!st.play && midi.state === 'bereit' && o.onFinger && !S.dragged) $('pl-hint').textContent = 'Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern.'
   }
   function setLoop(a, b) { st.a = a; st.b = b; pause(); $('pl-res').innerHTML = ''; run = null; reset(); tv = t; ui() }
   const onClick = e => {
     const b = e.target.closest('button')
     if (!b) return
     const d = b.dataset
+    if (d.pf) { const i = pick?.i; closePick(); if (i != null) setFinger(i, +d.pf); return }
+    closePick()
     if (d.mode) { st.mode = d.mode; setLoop(st.a, st.b) }
     if (d.hand) { st.hand = d.hand; setLoop(st.a, st.b) }
     if (d.rate) { st.rate = Math.max(0.3, Math.min(1.5, +(st.rate + d.rate * 0.05).toFixed(2))); if (st.mode === 'tempo' && st.play) { again(); return } ui() }
     if (d.sec) { if (d.sec === 'all') setLoop(0, song.end); else { const s = song.sections[d.sec]; setLoop(s.a, s.b) } }
     if (d.p === 'play') { if (st.play) pause(); else if (run?.done) again(); else start() }
     if (d.p === 'again') again()
+    if (d.p === 'tempo') { st.mode = 'tempo'; st.rate = 1; setLoop(st.a, st.b); start() }
     if (d.p === 'exit') { close(); o.onExit?.() }
     if (d.p === 'repeat') { st.repeat = !st.repeat; ui() }
     if (d.p === 'aid') { st.aid = { voll: 'lage', lage: 'aus', aus: 'voll' }[st.aid]; if (!o.aid) { S.aid = st.aid; save() } ui() }
@@ -229,6 +241,7 @@ export function openPlayer(root, song, o) {
     if (e.type === 'keydown') {
       if (e.repeat) return
       if (e.code === 'Space') { e.preventDefault(); if (st.play) pause(); else if (run?.done) again(); else start(); return }
+      if (e.key === 'Escape' && pick) { closePick(); return }
       if (e.key === 'Escape') { close(); o.onExit?.(); return }
     }
     const i = KEYS.indexOf(e.key.toLowerCase())
@@ -242,8 +255,70 @@ export function openPlayer(root, song, o) {
     const all = Object.values(G.keys)
     return (y < top + kh * 0.62 && all.find(k => k.b && x >= k.x && x <= k.x + k.w) || all.find(k => !k.b && x >= k.x && x <= k.x + k.w))?.p || 0
   }
-  const pDown = e => { const p = hitKey(e); if (!p) return; e.preventDefault(); pointers.set(e.pointerId, p); tone(p, 0.6); press(p) }
-  const pUp = e => { const p = pointers.get(e.pointerId); if (p) { release(p); pointers.delete(e.pointerId) } }
+  const pDown = e => { const p = hitKey(e); if (!p) { grab(e); return } e.preventDefault(); pointers.set(e.pointerId, p); tone(p, 0.6); press(p) }
+  const pUp = e => { if (pick?.id === e.pointerId) { drop(e); return } const p = pointers.get(e.pointerId); if (p) { release(p); pointers.delete(e.pointerId) } }
+
+  // ---- Finger ändern: Balken greifen und ziehen, oder antippen und Zahl wählen ----
+  const order = h => (h === 'R' ? [1, 2, 3, 4, 5] : [5, 4, 3, 2, 1]) // so, wie die Finger auf den Tasten liegen
+  function noteAt(x, y) {
+    let best = null, bd = 14
+    for (const n of song.notes) {
+      const b = bar(n)
+      if (!b) continue
+      const d = Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h))
+      if (d < bd) { bd = d; best = n }
+    }
+    return best
+  }
+  function grab(e) {
+    if (pick?.drag) return
+    closePick()
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, n = noteAt(x, y)
+    if (!n) return
+    e.preventDefault()
+    if (!o.onFinger) { toast('In den Lektionen ist der Fingersatz fest. In deinen Stücken kannst du ihn ändern.'); return }
+    if (st.play && st.mode !== 'warten') pause()
+    cv.setPointerCapture?.(e.pointerId)
+    pick = { i: n.i, f: n.f, x, y, id: e.pointerId, drag: true, moved: false }
+    const box = $('pl-pick'), w = 5 * 50 + 6 + (n.mine ? 68 : 0), k = order(n.h).indexOf(n.f)
+    box.innerHTML = order(n.h).map(f => `<button data-pf="${f}" class="${f === n.f ? 'cur on' : ''}" aria-label="Finger ${f}">${f}</button>`).join('') + (n.mine ? '<button data-pf="-1" class="auto">Auto</button>' : '')
+    box.className = 'pick drag ' + n.h; box.hidden = false
+    box.style.left = Math.max(6, Math.min(W - w - 6, x - 28 - k * 50)) + 'px'
+    box.style.top = (y > 120 ? y - 108 : y + 44) + 'px'
+  }
+  function drag(e) {
+    if (!pick?.drag || pick.id !== e.pointerId) return
+    const n = song.notes[pick.i], ord = order(n.h), k = ord.indexOf(n.f), dx = e.clientX - cv.getBoundingClientRect().left - pick.x
+    if (Math.abs(dx) > 10) pick.moved = true
+    // Am Bildrand ist weniger Platz, dort reicht ein kürzerer Weg je Finger
+    const steps = dx > 0 ? 4 - k : k, room = dx > 0 ? W - pick.x : pick.x, w = Math.max(16, Math.min(44, room / (steps + 0.5)))
+    pick.f = ord[Math.max(0, Math.min(4, k + Math.round(dx / w)))]
+    for (const b of $('pl-pick').children) b.classList.toggle('on', +b.dataset.pf === pick.f)
+  }
+  function drop(e) {
+    if (!pick.drag) return
+    if (e.type === 'pointercancel') { closePick(); return }
+    pick.drag = false; pick.id = null
+    if (!pick.moved) { $('pl-pick').classList.remove('drag'); return } // nur angetippt: Auswahl bleibt offen
+    const { i, f } = pick
+    closePick()
+    if (f !== song.notes[i].f) setFinger(i, f)
+  }
+  function closePick() {
+    if (!pick) return
+    pick = null; $('pl-pick').hidden = true
+    if (groups[gi]?.at) groups[gi].at = performance.now() // Umstellen zählt nicht als Zögern
+  }
+  /** f = -1 stellt den berechneten Finger wieder her. Der Rest der Hand wird neu gerechnet. */
+  function setFinger(i, f) {
+    const old = song.notes[i]
+    if (f === old.f) return
+    let s = o.onFinger(i, Math.max(0, f)), text = f < 0 ? `Wieder automatisch: Finger ${s.notes[i].f}.` : `Finger ${f} gespeichert.`
+    if (f > 0 && s.notes[i].f !== f) { s = o.onFinger(i, old.mine ? old.f : 0); text = `Finger ${f} geht hier nicht, er wird für einen anderen Ton gebraucht.` }
+    song = s
+    for (const g of groups) g.notes = g.notes.map(n => song.notes[n.i])
+    S.dragged = true; save(); toast(text)
+  }
 
   // ---- Zeichnen ----
   const look = 3.4 // Sekunden Vorschau bei vollem Tempo
@@ -254,6 +329,13 @@ export function openPlayer(root, song, o) {
     let i = 0
     while (i + 1 < ps.length && ps[i + 1].s - Math.min(0.4, Math.max(0.03, (ps[i + 1].s - ps[i].e) * 0.6 + 0.08)) <= tv) i++
     return i
+  }
+  // Lage eines Balkens auf der Bühne, null wenn er nicht zu sehen ist
+  function bar(n) {
+    const top = H - kh, pps = top / look, ys = top - (n.s - tv) * pps, y1 = Math.min(top, ys), y0 = top - (n.e - tv) * pps + 3
+    if (y1 < 0 || y0 > top || n.e < tv) return null
+    const k = G.keys[n.p], w = k.b ? k.w : Math.min(k.w * 0.78, 46), h = Math.max(14, y1 - y0)
+    return { x: k.c - w / 2, y: y1 - h, w, h, y1, ys }
   }
   const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, Math.min(r, w / 2, Math.abs(h) / 2)) }
   function tipY(p, f) { const top = H - kh; return isBlack(p) ? top + kh * 0.42 : top + kh * (f === 1 ? 0.8 : f === 5 ? 0.72 : 0.66) }
@@ -280,18 +362,21 @@ export function openPlayer(root, song, o) {
     // Noten
     cx.textAlign = 'center'; cx.textBaseline = 'middle'
     for (const n of song.notes) {
-      const y1 = Math.min(top, y(n.s)), y0 = y(n.e) + 3
-      if (y1 < 0) break
-      if (y0 > top || n.e < tv) continue
-      const k = G.keys[n.p], act = mine(n) || st.mode === 'hoeren', w = k.b ? k.w : Math.min(k.w * 0.78, 46), x = k.c - w / 2, h = Math.max(14, y1 - y0)
+      if (y(n.s) < 0) break
+      const q = bar(n)
+      if (!q) continue
+      const { x, w, h, y1 } = q, k = G.keys[n.p], act = mine(n) || st.mode === 'hoeren', held = pick?.i === n.i
       cx.globalAlpha = act ? (inLoop(n) ? 1 : 0.35) : 0.28
       cx.fillStyle = COL[n.h + (k.b ? 'b' : '')]
       rr(cx, x, y1 - h, w, h, 7); cx.fill()
       if (run?.hit.has(n.i) && st.mode === 'tempo') { cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke() }
       if (run?.miss.has(n.i)) { cx.lineWidth = 3; cx.strokeStyle = COL.wrong; cx.stroke() }
-      if (act && y(n.s) < top + 30 && (st.aid === 'voll' || (st.aid === 'lage' && n.head))) {
+      if (held) { cx.globalAlpha = 1; cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke() }
+      if (held || act && y(n.s) < top + 30 && (st.aid === 'voll' || (st.aid === 'lage' && n.head))) {
         const r = Math.min(w * 0.5, 15), cy = Math.max(y1 - r - 2, y1 - h / 2 - 2)
-        cx.fillStyle = COL.ink; cx.font = `700 ${Math.max(13, Math.min(20, r * 1.35))}px Figtree, sans-serif`; cx.fillText(n.f, k.c, h > 2 * r ? cy : y1 - h / 2)
+        cx.fillStyle = COL.ink; cx.font = `700 ${Math.max(13, Math.min(20, r * 1.35))}px Figtree, sans-serif`; cx.fillText(held ? pick.f : n.f, k.c, h > 2 * r ? cy : y1 - h / 2)
+        // Strich unter der Zahl: selbst festgelegt
+        if (n.mine && !held && h > 2 * r) cx.fillRect(k.c - 6, cy + r * 0.62, 12, 2)
       }
       cx.globalAlpha = 1
     }
@@ -417,7 +502,7 @@ export function openPlayer(root, song, o) {
     if (dead) return
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0
     last = now
-    if (st.play) step(dt)
+    if (st.play && !pick) step(dt)
     tv = Math.abs(t - tv) > 4 || st.mode !== 'warten' ? t : tv + (t - tv) * Math.min(1, dt * 16)
     draw()
     raf = requestAnimationFrame(frame)
@@ -430,10 +515,10 @@ export function openPlayer(root, song, o) {
   }
   root.addEventListener('click', onClick)
   addEventListener('keydown', onKey); addEventListener('keyup', onKey)
-  cv.addEventListener('pointerdown', pDown); for (const x of ['pointerup', 'pointercancel', 'pointerleave']) cv.addEventListener(x, pUp)
+  cv.addEventListener('pointerdown', pDown); cv.addEventListener('pointermove', drag); for (const x of ['pointerup', 'pointercancel', 'pointerleave']) cv.addEventListener(x, pUp)
   midi.on = (p, on, v) => (on ? press(p, v) : release(p))
   const ro = new ResizeObserver(layout); ro.observe(cv.parentElement)
   reset(); tv = t; ui(); layout(); raf = requestAnimationFrame(frame)
   document.fonts?.load('20px Noten')
-  return { close, st, ui, get state() { return { t, gi, run, groups, st } }, press }
+  return { close, st, ui, bar, get song() { return song }, get state() { return { t, gi, run, groups, st } }, press }
 }

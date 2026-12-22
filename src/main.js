@@ -18,9 +18,17 @@ const cache = new Map()
 const raws = () => [...SONGS.map(d => ({ ...fromShort(d), builtin: true })), ...Object.entries(db().songs).map(([id, s]) => ({ ...s, id }))]
 const rawOf = id => { const d = SONGS.find(s => s.id === id); return d ? { ...fromShort(d), builtin: true } : db().songs[id] && { ...db().songs[id], id } }
 function song(id) {
-  const k = id + S().size + JSON.stringify(db().fing[id] || {})
-  if (!cache.has(k)) { const r = rawOf(id); if (!r) return null; cache.set(k, prepare(r, { size: S().size, user: db().fing[id] })) }
-  return cache.get(k)
+  const k = S().size + JSON.stringify(db().fing[id] || {})
+  if (cache.get(id)?.k !== k) { const r = rawOf(id); if (!r) return null; cache.set(id, { k, s: prepare(r, { size: S().size, user: db().fing[id] }) }) }
+  return cache.get(id).s
+}
+/** Eigenen Finger merken, f = 0 löscht ihn. Gibt das neu berechnete Stück zurück. */
+function setFinger(id, i, f) {
+  const m = (db().fing[id] ||= {})
+  if (f) m[i] = f; else delete m[i]
+  if (!Object.keys(m).length) delete db().fing[id]
+  save()
+  return song(id)
 }
 const drill = (l, i) => prepare({ ...fromShort({ ...l.d[i], id: l.id + i }), title: l.d[i].t, by: l.title }, { size: S().size })
 
@@ -88,11 +96,11 @@ function sources() {
   <p><b>Eine Grenze:</b> MIDI überträgt, welche Taste du drückst, aber nicht mit welchem Finger. Die App kann deinen Fingersatz also nicht prüfen. Sie misst stattdessen, ob du an Lagenwechseln zögerst. Schau ab und zu selbst auf deine Hand.</p></section>`
 }
 function lesson(l) {
-  const n = LESSONS.findIndex(x => x.id === l.id), nx = LESSONS[n + 1], ok = lessonDone(l)
+  const n = LESSONS.findIndex(x => x.id === l.id), nx = LESSONS[n + 1], ok = lessonDone(l), nd = (l.d || []).findIndex((_, i) => !passed(`d:${l.id}:${i}`))
   return `<section class="wrap les"><a class="up" href="#pfad">${icon('back')} ${esc(l.unit.title)}</a><h1>${esc(l.title)}</h1>
   <div class="two"><div class="fig">${figure(l.fig, S().names)}${l.fig.to ? '<p class="mut">Ausgefüllt: jetzige Lage. Gestrichelt: die nächste.</p>' : ''}</div><div>${l.text.map(t => `<p>${esc(t)}</p>`).join('')}${l.tip ? `<p class="tip">${esc(l.tip)}</p>` : ''}</div></div>
   ${(l.z || []).map((q, i) => quiz(l, q, i)).join('')}
-  ${l.d ? `<h2>Übungen</h2><div class="drills">${l.d.map((d, i) => { const k = `d:${l.id}:${i}`, it = db().items[k]; return `<div class="dr ${passed(k) ? 'ok' : ''}"><div><b>${esc(d.t)}</b><small>${d.r && d.l ? 'Beide Hände' : d.r ? 'Rechte Hand' : 'Linke Hand'}, ${d.bpm} Schläge${it?.best ? `, bestes Ergebnis ${Math.round(it.best * 100)} %` : ''}</small></div><button class="tb" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="warten">Langsam</button><button class="go" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="tempo">${passed(k) ? icon('check') : ''}<span>Im Tempo</span></button></div>` }).join('')}</div><p class="mut">Geschafft ist eine Übung ab 85 % im Tempo.</p>` : ''}
+  ${l.d ? `<h2>Übungen</h2><div class="drills">${l.d.map((d, i) => { const k = `d:${l.id}:${i}`, it = db().items[k]; return `<div class="dr ${passed(k) ? 'ok' : ''}"><i class="st"${passed(k) ? ' role="img" aria-label="Geschafft"' : ''}>${passed(k) ? icon('check') : ''}</i><div><b>${esc(d.t)}</b><small>${d.r && d.l ? 'Beide Hände' : d.r ? 'Rechte Hand' : 'Linke Hand'}, ${d.bpm} Schläge${it?.best ? `, bestes Ergebnis ${Math.round(it.best * 100)} %` : ''}</small></div><button class="tb" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="warten">Langsam</button><button class="${i === nd ? 'go' : 'tb'}" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="tempo">Im Tempo</button></div>` }).join('')}</div><p class="mut">Geschafft ist eine Übung ab 85 % im Tempo.</p>` : ''}
   ${l.song ? `<h2>Dazu passt</h2><button class="row" data-a="song" data-id="${l.song}"><span><b>${esc(rawOf(l.song).title)}</b><small>${esc(rawOf(l.song).by)}</small></span>${icon('play')}</button>` : ''}
   ${nx ? `<p class="next"><button class="${ok ? 'go' : 'tb'}" data-a="lesson" data-l="${nx.id}">Weiter: ${esc(nx.title)}</button></p>` : ''}</section>`
 }
@@ -118,10 +126,10 @@ function songPage(id) {
   const s = song(id), st = stepsOf(s), nc = nextCell(s, id), mv = h => s.pos[h].length - 1
   return `<section class="wrap"><a class="up" href="#stuecke">${icon('back')} Stücke</a><h1>${esc(s.title)}</h1><p class="lead">${esc(s.by || '')}</p>
   <p>${s.bars.length} Takte, ${s.bpm} Schläge pro Minute. ${s.hands.map(h => `${handName(h)} ${mv(h)} ${mv(h) === 1 ? 'Lagenwechsel' : 'Lagenwechsel'}`).join(', ')}.</p>
-  <div class="acts"><button class="go big" ${nc ? `data-a="cell" data-id="${esc(id)}" data-i="${nc[0]}" data-k="${nc[1]}"` : `data-a="whole" data-id="${esc(id)}" data-m="tempo"`}>${icon('play')}<span>${nc ? `Weiter: ${secName(s, nc[0])}, ${st.find(x => x[0] === nc[1])[1]}` : 'Ganz im Tempo'}</span></button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="warten">Ganz durchgehen</button><button class="tb" data-a="fs" data-id="${esc(id)}">Fingersatz ansehen</button></div>
+  <div class="acts"><button class="go big" ${nc ? `data-a="cell" data-id="${esc(id)}" data-i="${nc[0]}" data-k="${nc[1]}"` : `data-a="whole" data-id="${esc(id)}" data-m="tempo"`}>${icon('play')}<span>${nc ? `Weiter: ${secName(s, nc[0])}, ${st.find(x => x[0] === nc[1])[1]}` : 'Ganz im Tempo'}</span></button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="warten">Ganz durchgehen</button><button class="tb" data-a="fs" data-id="${esc(id)}">Fingersatz ändern</button></div>
   <h2>Übeweg</h2><p class="mut">Ein Abschnitt nach dem anderen, von links nach rechts. Du kannst jedes Feld direkt antippen.</p>
   <div class="scroll"><table class="way"><thead><tr><th scope="col">Abschnitt</th>${st.map(x => `<th scope="col">${x[1]}</th>`).join('')}</tr></thead><tbody>${s.sections.map((q, i) => `<tr><th scope="row">${secName(s, i)}</th>${st.map(x => { const ok = passed(cell(id, i, x[0])), nw = nc && nc[0] === i && nc[1] === x[0], b = db().items[cell(id, i, x[0])]?.best; return `<td><button data-a="cell" data-id="${esc(id)}" data-i="${i}" data-k="${x[0]}" class="${ok ? 'ok' : nw ? 'now' : ''}" aria-label="${secName(s, i)}, ${x[1]}${ok ? ', geschafft' : ''}">${ok ? icon('check') : b ? Math.round(b * 100) + ' %' : nw ? icon('play') : ''}</button></td>` }).join('')}</tr>`).join('')}</tbody></table></div>
-  ${s.builtin ? '' : `<p class="foot"><button class="tb" data-a="del" data-id="${esc(id)}">${V.del === id ? 'Wirklich löschen?' : 'Stück löschen'}</button></p>`}</section>`
+  ${s.builtin ? '' : `<p class="foot"><button class="tb${V.del === id ? ' del' : ''}" data-a="del" data-id="${esc(id)}">${V.del === id ? 'Wirklich löschen?' : 'Stück löschen'}</button></p>`}</section>`
 }
 function importForm() {
   const r = pending
@@ -157,7 +165,7 @@ function fingersatz() {
   const q = s.sections[F.page], ns = s.notes.filter(n => n.h === F.hand && n.s >= q.a - 0.01 && n.s < q.b - 0.01)
   if (!ns.some(n => n.i === F.note)) F.note = ns[0]?.i ?? null
   const mine = Object.keys(db().fing[F.id] || {}).length
-  return `<section class="wrap"><h1>Fingersatz</h1><p class="lead">Jedes Feld ist eine Handlage. Tippe eine Note an, um zu sehen, warum sie diesen Finger hat.</p>
+  return `<section class="wrap"><h1>Fingersatz</h1><p class="lead">Jedes Feld ist eine Handlage. Tippe eine Note an, um zu sehen, warum sie diesen Finger hat, oder wähle einen anderen. Beim Spielen geht es auch: Zieh einen fallenden Balken nach links oder rechts.</p>
   <div class="bar"><label>Stück<select id="fs-song">${raws().map(r => `<option value="${esc(r.id)}" ${r.id === F.id ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></label>
   ${s.hands.length > 1 ? `<div class="seg" role="group" aria-label="Hand">${['L', 'R'].map(h => `<button data-a="fshand" data-h="${h}" class="h${h}" aria-pressed="${F.hand === h}">${handName(h)}</button>`).join('')}</div>` : ''}
   <label>Handgröße<select id="fs-size">${[['S', 'Klein, Oktave knapp'], ['M', 'Mittel'], ['L', 'Groß, None bequem']].map(([k, n]) => `<option value="${k}" ${S().size === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
@@ -218,22 +226,22 @@ function play(s, o) {
 function playDrill(l, i, mode) {
   const s = drill(l, i), k = `d:${l.id}:${i}`
   play(s, { mode, rate: mode === 'tempo' ? 1 : 0.75, aid: l.d[i].noaid ? 'aus' : undefined, onResult(r) {
-    if (r.mode !== 'tempo' || !r.whole || r.rate < 0.99) return r.mode === 'warten' && r.acc >= 0.85 ? 'Als Nächstes im Tempo.' : ''
+    if (r.mode !== 'tempo' || !r.whole || r.rate < 0.99) return r.mode === 'warten' && r.acc >= 0.85 ? { next: true } : {}
     const was = passed(k), ok = r.acc >= 0.85
     record(k, ok, r.acc)
-    return ok ? (was ? 'Sitzt noch.' : lessonDone(l) ? 'Lektion geschafft. Morgen kommt sie zum Auffrischen.' : 'Übung geschafft.') : ''
+    return ok ? { ok, note: was ? 'Sitzt noch.' : lessonDone(l) ? 'Lektion geschafft. Morgen kommt sie zum Auffrischen.' : 'Übung geschafft.' } : {}
   } })
 }
 function playCell(id, i, k) {
   const s = song(id), q = s.sections[i], c = stepsOf(s).find(x => x[0] === k)
   if (!c) return
   S().lastSong = id; save()
-  play(s, { ...c[2], a: q.a, b: q.b, onResult(r) {
-    if (!r.whole || r.hand !== c[2].hand || r.mode !== c[2].mode || r.rate < (c[2].rate || 0) - 0.01) return ''
+  play(s, { ...c[2], a: q.a, b: q.b, onFinger: (n, f) => setFinger(id, n, f), onResult(r) {
+    if (!r.whole || r.hand !== c[2].hand || r.mode !== c[2].mode || r.rate < (c[2].rate || 0) - 0.01) return {}
     const ok = r.acc >= 0.9
     record(cell(id, i, k), ok, r.acc)
     const n = nextCell(s, id)
-    return ok ? `Feld geschafft.${n ? ` Weiter geht es mit ${secName(s, n[0])}, ${stepsOf(s).find(x => x[0] === n[1])[1]}.` : ' Alle Abschnitte sitzen.'}` : 'Ab 90 % zählt das Feld.'
+    return { ok, note: ok ? `Feld geschafft.${n ? ` Weiter geht es mit ${secName(s, n[0])}, ${stepsOf(s).find(x => x[0] === n[1])[1]}.` : ' Alle Abschnitte sitzen.'}` : 'Ab 90 % zählt das Feld.' }
   } })
 }
 
@@ -248,14 +256,14 @@ function route() {
 const act = {
   tab: d => go(d.t), midi: () => connect(), settings, lesson: d => go('pfad', d.l), song: d => go('stuecke', d.id),
   drill: d => playDrill(LESSONS.find(l => l.id === d.l), +d.i, d.m), cell: d => playCell(d.id, +d.i, d.k),
-  whole: d => { S().lastSong = d.id; save(); play(song(d.id), { mode: d.m, rate: d.m === 'warten' ? 0.8 : 1 }) },
+  whole: d => { S().lastSong = d.id; save(); play(song(d.id), { mode: d.m, rate: d.m === 'warten' ? 0.8 : 1, onFinger: (n, f) => setFinger(d.id, n, f) }) },
   quiz: d => { const l = LESSONS.find(x => x.id === d.l), f = +d.f; (V.quiz ||= {})[d.l + d.i] = f; if (f === l.z[d.i].a) record(`z:${d.l}:${d.i}`, true, 1); keep() },
   fs: d => { V.fs = { id: d.id, hand: 'R', page: 0, note: null }; go('fingersatz') },
   fshand: d => { V.fs.hand = d.h; keep() }, fspage: d => { V.fs.page += +d.d; V.fs.note = null; keep() },
-  fsplay: () => { const s = song(V.fs.id), q = s.sections[V.fs.page]; play(s, { a: q.a, b: q.b, hand: V.fs.hand, mode: 'warten', rate: 0.75 }) },
+  fsplay: () => { const id = V.fs.id, s = song(id), q = s.sections[V.fs.page]; play(s, { a: q.a, b: q.b, hand: V.fs.hand, mode: 'warten', rate: 0.75, onFinger: (n, f) => setFinger(id, n, f) }) },
   fsreset: () => { delete db().fing[V.fs.id]; save(); keep() },
   note: d => { V.fs.note = +d.n; tone(song(V.fs.id).notes[d.n].p, 0.5); keep() },
-  setf: d => { const m = (db().fing[V.fs.id] ||= {}); if (+d.f) m[d.n] = +d.f; else delete m[d.n]; if (!Object.keys(m).length) delete db().fing[V.fs.id]; save(); keep() },
+  setf: d => { setFinger(V.fs.id, +d.n, +d.f); keep() },
   impx: () => { pending = null; document.getElementById('imp').innerHTML = '' },
   del: d => { if (V.del !== d.id) { V.del = d.id; render(); return } delete db().songs[d.id]; delete db().fing[d.id]; for (const k of Object.keys(db().items)) if (k.startsWith(`s:${d.id}:`)) delete db().items[k]; if (S().lastSong === d.id) S().lastSong = 'ode'; save(); go('stuecke') },
   learn: () => { if (S().remote) { S().remote = 0; save() } else { V.learn = !V.learn; midi.on = V.learn ? (p, on) => { if (on) { S().remote = p; V.learn = false; midi.on = null; save(); settings() } } : null } settings() },

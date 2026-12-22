@@ -45,7 +45,7 @@ async function flows() {
   await p.click('#pl-play'); await robot(p)
   ok(/^(9\d|100) %/.test(await p.textContent('.result .big')), 'Übung im Tempo fehlerfrei gespielt', await p.textContent('.result .big'))
   ok(await p.locator('text=Übung geschafft').count() === 1, 'Übung zählt als geschafft'); await p.pic('ergebnis')
-  await p.click('.result >> text=Fertig')
+  await p.click('.result .go >> text=Weiter')
   ok(await p.locator('.dr.ok').count() === 1, 'Fortschritt gespeichert')
   // Warten-Modus mit Fehlgriff
   await p.click('.dr >> nth=1 >> text=Langsam'); await p.click('#pl-play'); await p.waitForTimeout(1200)
@@ -103,7 +103,7 @@ async function files() {
   await p.click('text=Stück löschen'); await p.click('text=Wirklich löschen?'); await p.waitForSelector('#file', { state: 'attached' }); ok(await p.locator('text=Mein Walzer').count() === 0, 'Stück gelöscht')
   await put('probe.musicxml', Buffer.from(xml)); await p.waitForSelector('#impf'); await p.click('text=Fingersatz berechnen'); await p.waitForSelector('.way')
   ok(/2 Takte, 90/.test(await p.textContent('main')), 'MusicXML gelesen, Wiederholung ausgeschrieben')
-  await p.click('text=Fingersatz ansehen'); ok(await p.textContent('.nt >> nth=3 >> text') === '1', 'Gedruckter Fingersatz bleibt erhalten')
+  await p.click('text=Fingersatz ändern'); ok(await p.textContent('.nt >> nth=3 >> text') === '1', 'Gedruckter Fingersatz bleibt erhalten')
   await p.goto(url + '#stuecke'); await put('ein.mid', mid([...head, ...mel([48, 72, 50, 74, 52, 76, 53, 77], 0), ...eot])); await p.waitForSelector('#impf'); ok(await p.inputValue('#imp-t0') === 'auto', 'Eine Spur: automatische Teilung')
   await put('quatsch.mid', Buffer.from('hallo')); await p.waitForSelector('#imp .warn'); ok(true, 'Falsche Datei gibt eine Meldung', await p.textContent('#imp'))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
@@ -115,7 +115,48 @@ async function small() {
   const c = await p.locator('#pl-stage').boundingBox(); await p.pic('telefon-spieler'); ok(c.height > 350, 'Telefon: genug Platz für Fallnoten', Math.round(c.height))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { flows, workshop, files, small }
+// Finger im Spieler ändern, Ende im Warten-Modus, Knopffarben
+async function fingers() {
+  const p = await page()
+  const at = i => p.evaluate(i => { const r = document.getElementById('pl-stage').getBoundingClientRect(), b = window.__player.bar(window.__player.song.notes[i]); return b && { x: r.x + b.x + b.w / 2, y: r.y + b.y + b.h / 2 } }, i)
+  const fing = i => p.evaluate(i => window.__player.song.notes[i].f, i)
+  const pull = async (i, dx) => { const q = await at(i); await p.mouse.move(q.x, q.y); await p.mouse.down(); await p.mouse.move(q.x + dx / 2, q.y); await p.mouse.move(q.x + dx, q.y); return () => p.mouse.up() }
+  await p.goto(url + '#stueck-ode'); await p.click('.way .now'); await p.waitForSelector('.player')
+  const vis = async h => p.evaluate(h => window.__player.song.notes.filter(n => n.h === h && window.__player.bar(n)).map(n => n.i), h)
+  ok(/Zieh einen Balken/.test(await p.textContent('#pl-hint')), 'Hinweis auf das Ziehen'); await p.click('#pl-play'); await p.waitForTimeout(900)
+  const [, i] = await vis('R'), f0 = await fing(i), dir = f0 < 4 ? 1 : -1
+  const t0 = await p.evaluate(() => window.__player.state.t)
+  let up = await pull(i, dir * 46); await p.waitForTimeout(150); await p.pic('ziehen')
+  ok(await p.textContent('.pick .on') === String(f0 + dir), 'Ziehen zeigt den neuen Finger', `${f0} auf ${f0 + dir}`); await up()
+  ok(await fing(i) === f0 + dir && await p.locator('#pl-pick').isHidden(), 'Losgelassen: Finger gesetzt')
+  ok(await p.evaluate(() => window.__player.state.t) >= t0 && await p.evaluate(() => window.__player.st.play), 'Warten läuft nach dem Ziehen weiter')
+  await p.evaluate(() => { const s = window.__player.state, g = s.groups[s.gi]; for (const n of g.notes) { key(n.p); key(n.p, false) } }); ok(await p.evaluate(() => window.__player.state.gi) === 1, 'Spielen geht nach dem Ändern weiter'); await p.waitForTimeout(500); await p.pic('gezogen')
+  // Antippen, wieder automatisch
+  let q = await at(i); await p.mouse.click(q.x, q.y); ok(await p.locator('#pl-pick').isVisible(), 'Antippen öffnet die Auswahl'); await p.pic('auswahl')
+  await p.click('.pick .auto'); ok(await fing(i) === f0, 'Auto stellt den berechneten Finger her')
+  q = await at(i); await p.mouse.click(q.x, q.y); await p.click(`.pick [data-pf="${f0 + dir}"]`); ok(await fing(i) === f0 + dir, 'Zahl antippen setzt den Finger')
+  await p.click('[data-p=exit]'); await p.reload(); await p.click('.way .now'); ok(await fing(i) === f0 + dir, 'Eigener Finger überlebt Neuladen')
+  // Linke Hand: Reihenfolge gespiegelt
+  await p.click('[data-mode=hoeren]'); await p.waitForTimeout(200)
+  const [l] = await vis('L'), l0 = await fing(l), ld = l0 > 1 ? 1 : -1
+  up = await pull(l, ld * 46); ok(await p.textContent('.pick') === '54321', 'Links liegt die 5 außen'); await up(); ok(await fing(l) === l0 - ld, 'Links gezogen', `${l0} auf ${await fing(l)}`)
+  // Dasselbe mit dem Finger auf dem Bildschirm
+  const cdp = await p.context().newCDPSession(p), tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  { const [, , j] = await vis('R'), a = await fing(j), s = a < 4 ? 1 : -1, c = await at(j); await tp('touchStart', c.x, c.y); await tp('touchMove', c.x + s * 25, c.y); await tp('touchMove', c.x + s * 46, c.y + 5); await tp('touchEnd'); await p.waitForTimeout(100); ok(await fing(j) === a + s && await p.locator('#pl-pick').isHidden(), 'Ziehen per Touch', `${a} auf ${await fing(j)}`); await p.pic('touch') }
+  // Vorspielen hält beim Greifen an
+  await p.click('#pl-play'); await p.waitForTimeout(300); q = await at((await vis('R'))[2]); await p.mouse.click(q.x, q.y); ok(!await p.evaluate(() => window.__player.st.play), 'Vorspielen hält beim Greifen an'); await p.keyboard.press('Escape'); ok(await p.locator('#pl-pick').isHidden() && await p.locator('.player').count() === 1, 'Escape schließt nur die Auswahl')
+  // Akkord: derselbe Finger zweimal ist unmöglich, alles bleibt gültig
+  const valid = await p.evaluate(() => { const by = {}; return window.__player.song.notes.every(n => { const k = n.h + n.s.toFixed(2) + n.f; return by[k] ? false : (by[k] = true) }) }); ok(valid, 'Kein Finger doppelt im Akkord')
+  await p.click('[data-p=exit]')
+  // Lektion: Fingersatz fest, Ende wartet auf den letzten Ton
+  await p.goto(url + '#lektion-l1'); ok(await p.locator('.dr .go').count() === 1, 'Nur eine Übung ist hervorgehoben')
+  await p.click('.dr >> nth=0 >> text=Langsam'); await p.waitForTimeout(150); q = await at(0); await p.mouse.click(q.x, q.y); ok(/ist der Fingersatz fest/.test(await p.textContent('#pl-hint')) && await p.locator('#pl-pick').isHidden(), 'Lektion lässt sich nicht verstellen')
+  await p.click('#pl-play'); const end = await p.evaluate(() => new Promise(res => { const f = () => { const s = window.__player.state; if (document.querySelector('.result')) return res([s.t, Math.max(...window.__player.song.notes.map(n => n.e))]); const g = s.groups[s.gi]; if (g) for (const n of g.notes) if (!g.got.has(n.p)) { key(n.p); key(n.p, false) } setTimeout(f, 20) }; f() }))
+  ok(end[0] >= end[1], 'Warten endet erst nach dem letzten Ton', end.map(x => x.toFixed(2)).join(' nach ')); await p.pic('ergebnis-warten')
+  await p.click('.result .go >> text=Jetzt im Tempo'); await robot(p); ok(await p.locator('text=Übung geschafft').count() === 1, 'Direkt weiter im Tempo'); await p.click('.result .go'); ok(await p.locator('.dr.ok').count() === 1 && await p.locator('.dr:not(.ok) .go').count() === 1, 'Hervorgehoben ist jetzt die nächste Übung'); await p.pic('lektion-halb')
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { flows, workshop, files, small, fingers }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
