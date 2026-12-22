@@ -46,7 +46,7 @@ async function flows() {
   await p.click('#pl-play'); await robot(p)
   ok(/^(9\d|100) %/.test(await p.textContent('.result .big')), 'Übung im Tempo fehlerfrei gespielt', await p.textContent('.result .big'))
   ok(await p.locator('text=Übung geschafft').count() === 1, 'Übung zählt als geschafft'); await p.pic('ergebnis')
-  await p.click('.result .go >> text=Weiter')
+  await p.click('.result >> text=Fertig')
   ok(await p.locator('.dr.ok').count() === 1, 'Fortschritt gespeichert')
   // Warten-Modus mit Fehlgriff
   await p.click('.dr >> nth=1 >> text=Langsam'); await p.click('#pl-play'); await p.waitForTimeout(1200)
@@ -154,10 +154,37 @@ async function fingers() {
   await p.click('.dr >> nth=0 >> text=Langsam'); await p.waitForTimeout(150); q = await at(0); await p.mouse.click(q.x, q.y); ok(/ist der Fingersatz fest/.test(await p.textContent('#pl-hint')) && await p.locator('#pl-pick').isHidden(), 'Lektion lässt sich nicht verstellen')
   await p.click('#pl-play'); const end = await p.evaluate(() => new Promise(res => { const f = () => { const s = window.__player.state; if (document.querySelector('.result')) return res([s.t, Math.max(...window.__player.song.notes.map(n => n.e))]); const g = s.groups[s.gi]; if (g) for (const n of g.notes) if (!g.got.has(n.p)) { key(n.p); key(n.p, false) } setTimeout(f, 20) }; f() }))
   ok(end[0] >= end[1], 'Warten endet erst nach dem letzten Ton', end.map(x => x.toFixed(2)).join(' nach ')); await p.pic('ergebnis-warten')
-  await p.click('.result .go >> text=Jetzt im Tempo'); await robot(p); ok(await p.locator('text=Übung geschafft').count() === 1, 'Direkt weiter im Tempo'); await p.click('.result .go'); ok(await p.locator('.dr.ok').count() === 1 && await p.locator('.dr:not(.ok) .go').count() === 1, 'Hervorgehoben ist jetzt die nächste Übung'); await p.pic('lektion-halb')
+  await p.click('.result .go >> text=Jetzt im Tempo'); await robot(p); ok(await p.locator('text=Übung geschafft').count() === 1, 'Direkt weiter im Tempo'); await p.click('.result >> text=Fertig'); ok(await p.locator('.dr.ok').count() === 1 && await p.locator('.dr:not(.ok) .go').count() === 1, 'Hervorgehoben ist jetzt die nächste Übung'); await p.pic('lektion-halb')
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { flows, workshop, files, small, fingers }
+// Weiterklicken in iPad-Größe: der nächste Schritt muss ohne Scrollen zu sehen sein
+async function onward() {
+  for (const [n, viewport] of [['quer', { width: 1180, height: 750 }], ['hoch', { width: 820, height: 1080 }]]) {
+    const p = await page({ viewport }), it = { n: 0, best: 1, last: '2026-01-01', due: '2099-01-01' }
+    const seen = q => p.evaluate(q => { const e = document.querySelector(q), r = e?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= 60 && r.bottom <= innerHeight }, q)
+    await p.goto(url + '#pfad')
+    const all = await p.locator('.keys button').evaluateAll(a => a.map(x => x.dataset.l))
+    // Alles bis auf die zwölfte Lektion geschafft
+    await p.evaluate(([ids, it]) => { const items = {}; for (const l of ids) for (let i = 0; i < 6; i++) items[`d:${l}:${i}`] = items[`z:${l}:${i}`] = it; localStorage['klavier.v1'] = JSON.stringify({ set: {}, items, songs: {}, fing: {}, days: {} }) }, [all.slice(0, 11), it])
+    await p.reload(); ok(await seen('.keys .now'), `${n}: Lernpfad zeigt die aktuelle Lektion`)
+    await p.evaluate(() => scrollTo(0, 0)); await p.click('.keys .now'); await p.waitForSelector('.les'); ok(await p.evaluate(() => scrollY) === 0, `${n}: Lektion beginnt oben`)
+    const id = all[11], z = await p.locator('.quiz.todo').count()
+    for (let i = 0; i < z; i++) for (let f = 0; f < 5 && await p.locator('.quiz.todo').count() === z - i; f++) await p.locator('.quiz.todo').first().locator('.fing button').nth(f).click()
+    ok(await p.locator('.quiz.todo').count() === 0, `${n}: Fragen beantwortet`, z)
+    // Zurück aus dem Spieler: Stelle bleibt
+    const b = p.locator('.dr').last().locator('text=Langsam'); await b.scrollIntoViewIfNeeded(); const y = await p.evaluate(() => scrollY); await b.click(); await p.click('[data-p=exit]')
+    ok(await seen('.drills .go'), `${n}: nach dem Spieler ist die nächste Übung zu sehen`, `${y} zu ${await p.evaluate(() => scrollY)}`)
+    // Ohne Übersicht durch die ganze Lektion
+    await p.click('.drills .go'); const steps = []
+    for (let i = 0; i < 12; i++) { await p.click('#pl-play'); await (await p.evaluate(() => window.__player.st.mode) === 'tempo' ? robot(p) : wait(p)); const t = await p.textContent('.result .go'); steps.push(t); if (t === 'Nächste Lektion') break; await p.click('.result .go'); if (t === 'Jetzt im Tempo') { await robot(p); const u = await p.textContent('.result .go'); steps.push(u); if (u === 'Nächste Lektion') break; await p.click('.result .go') } }
+    ok(steps.at(-1) === 'Nächste Lektion', `${n}: von Übung zu Übung ohne Umweg`, steps.join(', '))
+    await p.click('.result >> text=Fertig'); ok(await seen('.next .go'), `${n}: Weiter zur nächsten Lektion ist zu sehen`)
+    await p.click('.next .go'); await p.waitForFunction(i => location.hash === '#lektion-' + i, all[12]); await p.waitForTimeout(60); ok(await p.evaluate(() => scrollY) === 0, `${n}: neue Lektion beginnt oben`); await p.pic('weiter-' + n)
+    await p.click('.up'); await p.waitForSelector('.keys'); ok(await seen(`.keys [data-l="${all[12]}"]`), `${n}: zurück im Lernpfad bei derselben Lektion`)
+    ok(!p.errs.length, `${n}: keine Skriptfehler`, p.errs.join(' | ')); await p.context().close()
+  }
+}
+const all = { flows, workshop, files, small, fingers, onward }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

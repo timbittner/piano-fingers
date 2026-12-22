@@ -72,11 +72,11 @@ main { padding-bottom: 64px }
 .keys button { background: light-dark(#fff, #ece9e1); color: #17292d; border: 1px solid light-dark(#cbd4d2, #ece9e1); border-radius: 12px; padding: 12px 14px 14px; display: flex; flex-direction: column; justify-content: flex-end; text-align: left; gap: 4px }
 .keys .kbd { margin-bottom: auto; border-radius: 6px } .keys b { padding-top: 10px } .keys small { color: #53666a; display: flex; align-items: center; gap: 5px } .keys .ok { background: #cfe9dd } .keys .ok small { color: #1d5a43 } .keys .ok .ic { width: 16px; height: 16px } .keys .now { background: #21474e; color: #fff; border-color: var(--act) } .keys .now small { color: #cfe0df }
 .up { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; text-decoration: none; font-weight: 600; color: var(--mut) }
-.les .two { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 32px } .les .fig p { margin-top: 8px }
+.les { padding-top: 16px } .les h1 { font-size: clamp(28px, 3.6vw, 38px) } .les .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 28px } .les .fig p { margin-top: 8px } .les h2 { margin-top: 22px }
 .tip:is(p) { border-radius: 12px; background: var(--pet2); padding: 12px 16px }
 .drills { display: grid; gap: 10px } .dr { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 12px 18px } .dr > div { flex: 1 1 220px } .dr .st { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center } .dr.ok .st { background: #cfe9dd; color: #1d5a43; border-color: #cfe9dd } .dr .st .ic { width: 18px; height: 18px }
-.next { margin-top: 32px }
-.quiz { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 4px 22px 14px; margin-top: 24px } .quiz h2 { margin-top: 18px } .quiz .kbd { max-width: 620px }
+.next { margin-top: 20px }
+.quiz { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 0 22px; margin-top: 18px } .quiz[open] { padding-bottom: 12px } .quiz summary { display: flex; align-items: center; gap: 10px; min-height: 52px; cursor: pointer; list-style: none } .quiz summary::-webkit-details-marker { display: none } .quiz summary .ic { color: var(--good) } .quiz summary h2 { margin: 0; font-size: 19px; flex: 1 } .quiz summary::after { content: ''; width: 9px; height: 9px; border: solid var(--mut); border-width: 0 2.4px 2.4px 0; transform: rotate(45deg); margin: 0 4px 5px } .quiz[open] summary::after { transform: rotate(-135deg); margin-bottom: -5px } .qz { display: flex; flex-wrap: wrap; gap: 4px 32px; align-items: flex-start } .qz > div { flex: 1 1 330px } .qz .kbd { flex: 1 1 260px } .qz .ans { margin: 0 } .quiz .kbd { max-width: calc(var(--n) * 48px) } .les .fig .kbd { max-width: calc(var(--n) * 58px) }
 .seq { display: flex; flex-wrap: wrap; gap: 6px } .seq span { min-width: 44px; text-align: center; padding: 4px 6px; border-radius: 8px; background: var(--pet2); font-size: 15px } .seq b { display: block; font-size: 19px } .seq .ask { background: #ffe08a; color: #17292d }
 .fing { display: flex; gap: 8px; margin: 14px 0 } .fing button { width: 56px; height: 56px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); font-size: 21px; font-weight: 700 } .fing .yes { background: #23694f; color: #fff; border-color: #23694f } .fing .no { border-color: var(--felt); color: var(--feltink) }
 .alt button { flex: 1; width: auto; height: auto; min-height: 66px; padding: 6px 4px } .alt small { font-weight: 500; font-size: 13px; line-height: 1.2 } .alt [aria-pressed=true] { background: var(--pet); color: #fff; border-color: var(--pet) } .alt [aria-pressed=true] small { color: #cfe0df }
@@ -112,8 +112,9 @@ body.playing { overflow: hidden; background: var(--pet) }
 
 @media (max-width: 1080px) { .player header { flex-wrap: wrap } .ttl { flex-basis: 200px } }
 @media (max-width: 860px) {
-  .hero, .two, .les .two { grid-template-columns: minmax(0, 1fr); gap: 24px } .wrap { padding-inline: 16px } .hero { padding: 24px 16px 32px } .top { flex-wrap: wrap; padding: 8px } .top nav { flex-basis: 100% } .midi { flex: 1 } .top a { padding: 10px 12px } .detail > div:last-child { padding-top: 0 }
+  .hero, .two { grid-template-columns: minmax(0, 1fr); gap: 24px } .wrap { padding-inline: 16px } .hero { padding: 24px 16px 32px } .top { padding-inline: 16px } .top a { padding: 10px 12px } .detail > div:last-child { padding-top: 0 }
 }
+@media (max-width: 680px) { .top { flex-wrap: wrap; padding: 8px } .top nav { flex-basis: 100% } .midi { flex: 1 } .les .two { grid-template-columns: minmax(0, 1fr); gap: 16px } }
 @media (max-width: 600px), (max-height: 480px) { .player header { gap: 6px; padding: 6px } .player .seg button { padding: 0 9px } .ttl { flex-basis: 120px } .result { bottom: 20%; grid-template-columns: 1fr } .fing button { width: 100% } }
 @media (prefers-reduced-motion: no-preference) { button { transition: background .15s, border-color .15s } }
 </style>
@@ -1462,7 +1463,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       const [x, y] = at(move.a, move.fa), [u, v] = at(move.b, move.fb), up = move.low ? 34 : -50, d = Math.sign(u - x);
       t = `<path class="arc" d="M${x + d * 8} ${y + (move.low ? 12 : -12)}Q${(x + u) / 2} ${(y + v) / 2 + up} ${u - d * 5} ${v + (move.low ? 17 : -17)}" marker-end="url(#ar)"/>` + t;
     }
-    return `<svg class="kbd" viewBox="0 0 ${n * w} ${h + 6}" role="img" aria-label="${esc(label)}"><defs><marker id="ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs><rect width="${n * w}" height="${h}" class="kbg"/>${s}${b}<rect width="${n * w}" height="7" class="felt"/>${t}</svg>`;
+    return `<svg class="kbd" style="--n:${n}" viewBox="0 0 ${n * w} ${h + 6}" role="img" aria-label="${esc(label)}"><defs><marker id="ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs><rect width="${n * w}" height="${h}" class="kbg"/>${s}${b}<rect width="${n * w}" height="7" class="felt"/>${t}</svg>`;
   }
   function figure(fig, names) {
     const read = (t) => Object.fromEntries((t || "").split(" ").map((x, i) => [i + 1, x]).filter(([, x]) => x && x !== "-").map(([f, x]) => [f, parsePitch(x)]));
@@ -1535,6 +1536,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     let t = st.a - 0.8, tv = t, W = 0, H = 0, G = null, kh = 0, dead = false, raf = 0, last = 0;
     let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], handPos = {}, need = /* @__PURE__ */ new Set(), used = 0;
     const down = /* @__PURE__ */ new Map(), pointers = /* @__PURE__ */ new Map();
+    let follow = null;
     let pick = null;
     root.innerHTML = `<section class="player" aria-label="Spieler">
     <header>
@@ -1746,7 +1748,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       const lag = heads.length >= 2 && rest.length >= 3 ? mean(heads) - mean(rest) : 0;
       const off = st.mode === "tempo" && run.hit.size ? mean([...run.hit.values()]) : 0;
       const res = { acc, mode: st.mode, hand: st.hand, rate: st.rate, a: st.a, b: st.b, whole: st.a <= (o.a ?? 0) + 0.01 && st.b >= (o.b ?? song2.end) - 0.01 };
-      const { note = "", ok = false, next = false } = o.onResult?.(res) || {};
+      const { note = "", ok = false, next = false, go: go2 = null } = o.onResult?.(res) || {};
       if (st.repeat && acc >= 0.9 && st.mode === "tempo" && st.rate < 1) {
         st.rate = Math.min(1, +(st.rate + 0.05).toFixed(2));
         toast(`${pct(acc)} getroffen. Weiter mit ${Math.round(st.rate * 100)} %.`);
@@ -1763,7 +1765,8 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (Math.abs(off) > 0.05) say.push(off > 0 ? `Du bist insgesamt etwa ${Math.round(off * 1e3)} ms hinter dem Puls.` : `Du bist insgesamt etwa ${Math.round(-off * 1e3)} ms zu früh.`);
       if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song2, +worst[0])}.`);
       if (!say.length && acc >= 0.95) say.push(st.mode === "warten" ? "Sauber. Jetzt im Tempo." : st.rate < 1 ? "Sauber. Du kannst schneller werden." : "Sauber gespielt.");
-      const acts = [ok && ["exit", "Weiter"], next && ["tempo", "Jetzt im Tempo"], worst && ["spot", "Stelle üben"], ["again", "Nochmal"], !ok && ["exit", "Fertig"]].filter(Boolean);
+      follow = go2;
+      const acts = [go2 && ["next", go2[0]], ok && !go2 && ["exit", "Fertig"], next && ["tempo", "Jetzt im Tempo"], worst && ["spot", "Stelle üben"], ["again", "Nochmal"], (go2 || !ok) && ["exit", "Fertig"]].filter(Boolean);
       $("pl-res").innerHTML = `<div class="result" role="dialog" aria-label="Ergebnis"><div class="big">${pct(acc)}</div><div><b>${st.mode === "warten" ? "ohne Fehlgriff" : "getroffen"}</b>${say.map((x) => `<p>${x}</p>`).join("")}${note ? `<p class="won">${note}</p>` : ""}</div>
       <div class="acts">${acts.map(([k, n], i) => `<button class="${i ? "tb" : "go"}" data-p="${k}" data-bar="${worst?.[0] ?? ""}">${n}</button>`).join("")}</div></div>`;
       ui();
@@ -1849,6 +1852,11 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (d.p === "exit") {
         close();
         o.onExit?.();
+      }
+      if (d.p === "next") {
+        close();
+        o.onExit?.();
+        follow[1]();
       }
       if (d.p === "repeat") {
         st.repeat = !st.repeat;
@@ -2441,7 +2449,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 22.12.2026, 12:24 (fab58ef)</footer>`;
+  <footer class="wrap ver">Version 22.12.2026, 12:40 (b098225)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();
@@ -2462,6 +2470,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   <p><b>Eine Grenze:</b> MIDI überträgt, welche Taste du drückst, aber nicht mit welchem Finger. Die App kann deinen Fingersatz also nicht prüfen. Sie misst stattdessen, ob du an Lagenwechseln zögerst. Schau ab und zu selbst auf deine Hand.</p></section>`;
   }
   function lesson(l) {
+    V.from = l.id;
     const n = LESSONS.findIndex((x) => x.id === l.id), nx = LESSONS[n + 1], ok = lessonDone(l), nd = (l.d || []).findIndex((_, i) => !passed(`d:${l.id}:${i}`));
     return `<section class="wrap les"><a class="up" href="#pfad">${icon("back")} ${esc(l.unit.title)}</a><h1>${esc(l.title)}</h1>
   <div class="two"><div class="fig">${figure(l.fig, S().names)}${l.fig.to ? '<p class="mut">Ausgefüllt: jetzige Lage. Gestrichelt: die nächste.</p>' : ""}</div><div>${l.text.map((t) => `<p>${esc(t)}</p>`).join("")}${l.tip ? `<p class="tip">${esc(l.tip)}</p>` : ""}</div></div>
@@ -2486,10 +2495,10 @@ body.playing { overflow: hidden; background: var(--pet) }
       }
     });
     if (right) keys[q.a] = ask.p;
-    return `<div class="quiz"><h2>${esc(q.q)}</h2><p class="seq">${seq.map((x) => `<span class="${x === ask ? "ask" : ""}">${noteName(x.p, S().names)}<b>${x === ask ? right ? q.a : "?" : x.f || "&nbsp;"}</b></span>`).join("")}</p>
-  ${keyboardSvg({ lo: Math.min(...ps) - 1, hi: Math.max(...ps) + 1, groups: [{ hand: q.hand, keys }], mark: ask.p, names: S().names, label: "Klaviatur zur Frage" })}
+    const old = passed(`z:${l.id}:${i}`);
+    return `<details class="quiz${old ? "" : " todo"}" ${old && !a ? "" : "open"}><summary>${old ? icon("check") : ""}<h2>${esc(q.q)}</h2></summary><div class="qz"><div><p class="seq">${seq.map((x) => `<span class="${x === ask ? "ask" : ""}">${noteName(x.p, S().names)}<b>${x === ask ? right ? q.a : "?" : x.f || "&nbsp;"}</b></span>`).join("")}</p>
   <div class="fing">${[1, 2, 3, 4, 5].map((f) => `<button data-a="quiz" data-l="${l.id}" data-i="${i}" data-f="${f}" class="${a === f ? right ? "yes" : "no" : ""}" aria-label="Finger ${f}">${f}</button>`).join("")}</div>
-  <p class="ans" aria-live="polite">${a ? right ? `<b>Genau.</b> ${esc(q.w)}` : "Nicht ganz. Wohin geht es nach diesem Ton weiter?" : `${handName(q.hand)}e Hand. Tippe den Finger an.`}</p></div>`;
+  <p class="ans" aria-live="polite">${a ? right ? `<b>Genau.</b> ${esc(q.w)}` : "Nicht ganz. Wohin geht es nach diesem Ton weiter?" : `${q.hand === "R" ? "Rechte" : "Linke"} Hand. Tippe den Finger an.`}</p></div>${keyboardSvg({ lo: Math.min(...ps) - 1, hi: Math.max(...ps) + 1, groups: [{ hand: q.hand, keys }], mark: ask.p, names: S().names, label: "Klaviatur zur Frage" })}</div></details>`;
   }
   function stuecke() {
     if (V.arg && song(V.arg)) return songPage(V.arg);
@@ -2629,6 +2638,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     if (e) e.textContent = t;
   };
   function play(s, o) {
+    const y = scrollY;
     stage.hidden = false;
     app.hidden = true;
     document.body.classList.add("playing");
@@ -2637,9 +2647,18 @@ body.playing { overflow: hidden; background: var(--pet) }
       app.hidden = false;
       document.body.classList.remove("playing");
       player = null;
+      V.quiz = {};
       render();
+      resume(y);
     } });
     window.__player = player;
+  }
+  function afterDrill(l) {
+    const i = l.d.findIndex((_, k) => !passed(`d:${l.id}:${k}`)), nx = LESSONS[LESSONS.findIndex((x) => x.id === l.id) + 1];
+    if (i >= 0) return ["Nächste Übung", () => playDrill(l, i, "warten")];
+    if (!lessonDone(l)) return ["Zur Frage", () => {
+    }];
+    return nx ? ["Nächste Lektion", () => go("pfad", nx.id)] : null;
   }
   function playDrill(l, i, mode) {
     const s = drill(l, i), k = `d:${l.id}:${i}`;
@@ -2647,7 +2666,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (r.mode !== "tempo" || !r.whole || r.rate < 0.99) return r.mode === "warten" && r.acc >= 0.85 ? { next: true } : {};
       const was = passed(k), ok = r.acc >= 0.85;
       record(k, ok, r.acc);
-      return ok ? { ok, note: was ? "Sitzt noch." : lessonDone(l) ? "Lektion geschafft. Morgen kommt sie zum Auffrischen." : "Übung geschafft." } : {};
+      return ok ? { ok, go: V.tab === "heute" && was ? null : afterDrill(l), note: was ? "Sitzt noch." : lessonDone(l) ? "Lektion geschafft. Morgen kommt sie zum Auffrischen." : "Übung geschafft." } : {};
     } });
   }
   function playCell(id, i, k) {
@@ -2657,21 +2676,46 @@ body.playing { overflow: hidden; background: var(--pet) }
     save();
     play(s, { ...c[2], a: q.a, b: q.b, onFinger: (n, f) => setFinger(id, n, f), onResult(r) {
       if (!r.whole || r.hand !== c[2].hand || r.mode !== c[2].mode || r.rate < (c[2].rate || 0) - 0.01) return {};
-      const ok = r.acc >= 0.9;
+      const ok = r.acc >= 0.9, was = passed(cell(id, i, k));
       record(cell(id, i, k), ok, r.acc);
       const n = nextCell(s, id);
-      return { ok, note: ok ? `Feld geschafft.${n ? ` Weiter geht es mit ${secName(s, n[0])}, ${stepsOf(s).find((x) => x[0] === n[1])[1]}.` : " Alle Abschnitte sitzen."}` : "Ab 90 % zählt das Feld." };
+      return { ok, go: ok && n && !(V.tab === "heute" && was) ? ["Weiter", () => playCell(id, n[0], n[1])] : null, note: ok ? `Feld geschafft.${n ? ` Weiter geht es mit ${secName(s, n[0])}, ${stepsOf(s).find((x) => x[0] === n[1])[1]}.` : " Alle Abschnitte sitzen."}` : "Ab 90 % zählt das Feld." };
     } });
   }
   var go = (tab, arg = null) => {
     V.tab = tab;
     V.arg = arg;
     V.del = null;
+    V.quiz = {};
     const h = tab === "pfad" && arg ? arg === "quellen" ? "quellen" : "lektion-" + arg : arg ? "stueck-" + arg : tab;
     if (location.hash !== "#" + h) location.hash = h;
-    else render();
-    scrollTo(0, 0);
+    else {
+      render();
+      land();
+    }
   };
+  history.scrollRestoration = "manual";
+  function reveal(e) {
+    if (!e) return;
+    const r = e.getBoundingClientRect();
+    if (r.top < 70 || r.bottom > innerHeight - 8) e.scrollIntoView({ block: "center" });
+  }
+  function land() {
+    scrollTo(0, 0);
+    if (V.tab !== "pfad" || V.arg) return;
+    const from = LESSONS.find((l) => l.id === V.from);
+    reveal(from && !lessonDone(from) && document.querySelector(`.keys [data-l="${from.id}"]`) || document.querySelector(".keys .now"));
+  }
+  function resume(y) {
+    scrollTo(0, y);
+    for (const q of [".drills .go", ".quiz.todo", ".next .go", ".way .now"]) {
+      const e = document.querySelector(q);
+      if (e) {
+        reveal(e);
+        return;
+      }
+    }
+  }
   function route() {
     const h = location.hash.slice(1), m = /^(lektion|stueck)-(.+)$/.exec(h);
     if (player) {
@@ -2691,8 +2735,9 @@ body.playing { overflow: hidden; background: var(--pet) }
       V.tab = ["heute", "pfad", "stuecke", "fingersatz"].includes(h) ? h : "heute";
       V.arg = null;
     }
+    V.quiz = {};
     render();
-    scrollTo(0, 0);
+    land();
   }
   var act = {
     tab: (d) => go(d.t),

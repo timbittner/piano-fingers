@@ -23,7 +23,7 @@ export function keyboardSvg({ lo, hi, groups = [], move, mark, names = 'de', lab
   const at = (p, f) => [c(p), isBlack(p) ? 62 : f === 1 ? 111 : f === 5 ? 108 : 104]
   for (const g of groups) for (const [f, p] of Object.entries(g.keys)) { const [x, y] = at(p, +f); t += `<g class="tip ${g.hand}${g.ghost ? ' ghost' : ''}"><circle cx="${x}" cy="${y}" r="15"/><text x="${x}" y="${y + 6}">${f}</text></g>` }
   if (move) { const [x, y] = at(move.a, move.fa), [u, v] = at(move.b, move.fb), up = move.low ? 34 : -50, d = Math.sign(u - x); t = `<path class="arc" d="M${x + d * 8} ${y + (move.low ? 12 : -12)}Q${(x + u) / 2} ${(y + v) / 2 + up} ${u - d * 5} ${v + (move.low ? 17 : -17)}" marker-end="url(#ar)"/>` + t }
-  return `<svg class="kbd" viewBox="0 0 ${n * w} ${h + 6}" role="img" aria-label="${esc(label)}"><defs><marker id="ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs><rect width="${n * w}" height="${h}" class="kbg"/>${s}${b}<rect width="${n * w}" height="7" class="felt"/>${t}</svg>`
+  return `<svg class="kbd" style="--n:${n}" viewBox="0 0 ${n * w} ${h + 6}" role="img" aria-label="${esc(label)}"><defs><marker id="ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs><rect width="${n * w}" height="${h}" class="kbg"/>${s}${b}<rect width="${n * w}" height="7" class="felt"/>${t}</svg>`
 }
 
 /** Handbild einer Lektion: fig = {hand, keys:'c4 d4 - - -', to, move} */

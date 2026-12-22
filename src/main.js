@@ -97,6 +97,7 @@ function sources() {
   <p><b>Eine Grenze:</b> MIDI überträgt, welche Taste du drückst, aber nicht mit welchem Finger. Die App kann deinen Fingersatz also nicht prüfen. Sie misst stattdessen, ob du an Lagenwechseln zögerst. Schau ab und zu selbst auf deine Hand.</p></section>`
 }
 function lesson(l) {
+  V.from = l.id
   const n = LESSONS.findIndex(x => x.id === l.id), nx = LESSONS[n + 1], ok = lessonDone(l), nd = (l.d || []).findIndex((_, i) => !passed(`d:${l.id}:${i}`))
   return `<section class="wrap les"><a class="up" href="#pfad">${icon('back')} ${esc(l.unit.title)}</a><h1>${esc(l.title)}</h1>
   <div class="two"><div class="fig">${figure(l.fig, S().names)}${l.fig.to ? '<p class="mut">Ausgefüllt: jetzige Lage. Gestrichelt: die nächste.</p>' : ''}</div><div>${l.text.map(t => `<p>${esc(t)}</p>`).join('')}${l.tip ? `<p class="tip">${esc(l.tip)}</p>` : ''}</div></div>
@@ -110,10 +111,10 @@ function quiz(l, q, i) {
   const keys = {}
   seq.slice(0, seq.indexOf(ask)).forEach(x => { if (x.f && x.f !== '?') { for (const k of Object.keys(keys)) if (keys[k] === x.p) delete keys[k]; keys[x.f] = x.p } })
   if (right) keys[q.a] = ask.p
-  return `<div class="quiz"><h2>${esc(q.q)}</h2><p class="seq">${seq.map(x => `<span class="${x === ask ? 'ask' : ''}">${noteName(x.p, S().names)}<b>${x === ask ? (right ? q.a : '?') : x.f || '&nbsp;'}</b></span>`).join('')}</p>
-  ${keyboardSvg({ lo: Math.min(...ps) - 1, hi: Math.max(...ps) + 1, groups: [{ hand: q.hand, keys }], mark: ask.p, names: S().names, label: 'Klaviatur zur Frage' })}
+  const old = passed(`z:${l.id}:${i}`)
+  return `<details class="quiz${old ? '' : ' todo'}" ${old && !a ? '' : 'open'}><summary>${old ? icon('check') : ''}<h2>${esc(q.q)}</h2></summary><div class="qz"><div><p class="seq">${seq.map(x => `<span class="${x === ask ? 'ask' : ''}">${noteName(x.p, S().names)}<b>${x === ask ? (right ? q.a : '?') : x.f || '&nbsp;'}</b></span>`).join('')}</p>
   <div class="fing">${[1, 2, 3, 4, 5].map(f => `<button data-a="quiz" data-l="${l.id}" data-i="${i}" data-f="${f}" class="${a === f ? (right ? 'yes' : 'no') : ''}" aria-label="Finger ${f}">${f}</button>`).join('')}</div>
-  <p class="ans" aria-live="polite">${a ? (right ? `<b>Genau.</b> ${esc(q.w)}` : 'Nicht ganz. Wohin geht es nach diesem Ton weiter?') : `${handName(q.hand)}e Hand. Tippe den Finger an.`}</p></div>`
+  <p class="ans" aria-live="polite">${a ? (right ? `<b>Genau.</b> ${esc(q.w)}` : 'Nicht ganz. Wohin geht es nach diesem Ton weiter?') : `${q.hand === 'R' ? 'Rechte' : 'Linke'} Hand. Tippe den Finger an.`}</p></div>${keyboardSvg({ lo: Math.min(...ps) - 1, hi: Math.max(...ps) + 1, groups: [{ hand: q.hand, keys }], mark: ask.p, names: S().names, label: 'Klaviatur zur Frage' })}</div></details>`
 }
 
 // ---- Stücke ----
@@ -220,9 +221,17 @@ const msg = t => { const e = document.getElementById('se-msg'); if (e) e.textCon
 
 // ---- Spieler öffnen ----
 function play(s, o) {
+  const y = scrollY
   stage.hidden = false; app.hidden = true; document.body.classList.add('playing')
-  player = openPlayer(stage, s, { ...o, onExit() { stage.hidden = true; app.hidden = false; document.body.classList.remove('playing'); player = null; render() } })
+  player = openPlayer(stage, s, { ...o, onExit() { stage.hidden = true; app.hidden = false; document.body.classList.remove('playing'); player = null; V.quiz = {}; render(); resume(y) } })
   window.__player = player
+}
+/** Was nach einer geschafften Übung kommt: nächste Übung, offene Frage oder nächste Lektion. */
+function afterDrill(l) {
+  const i = l.d.findIndex((_, k) => !passed(`d:${l.id}:${k}`)), nx = LESSONS[LESSONS.findIndex(x => x.id === l.id) + 1]
+  if (i >= 0) return ['Nächste Übung', () => playDrill(l, i, 'warten')]
+  if (!lessonDone(l)) return ['Zur Frage', () => {}]
+  return nx ? ['Nächste Lektion', () => go('pfad', nx.id)] : null
 }
 function playDrill(l, i, mode) {
   const s = drill(l, i), k = `d:${l.id}:${i}`
@@ -230,7 +239,7 @@ function playDrill(l, i, mode) {
     if (r.mode !== 'tempo' || !r.whole || r.rate < 0.99) return r.mode === 'warten' && r.acc >= 0.85 ? { next: true } : {}
     const was = passed(k), ok = r.acc >= 0.85
     record(k, ok, r.acc)
-    return ok ? { ok, note: was ? 'Sitzt noch.' : lessonDone(l) ? 'Lektion geschafft. Morgen kommt sie zum Auffrischen.' : 'Übung geschafft.' } : {}
+    return ok ? { ok, go: V.tab === 'heute' && was ? null : afterDrill(l), note: was ? 'Sitzt noch.' : lessonDone(l) ? 'Lektion geschafft. Morgen kommt sie zum Auffrischen.' : 'Übung geschafft.' } : {}
   } })
 }
 function playCell(id, i, k) {
@@ -239,20 +248,35 @@ function playCell(id, i, k) {
   S().lastSong = id; save()
   play(s, { ...c[2], a: q.a, b: q.b, onFinger: (n, f) => setFinger(id, n, f), onResult(r) {
     if (!r.whole || r.hand !== c[2].hand || r.mode !== c[2].mode || r.rate < (c[2].rate || 0) - 0.01) return {}
-    const ok = r.acc >= 0.9
+    const ok = r.acc >= 0.9, was = passed(cell(id, i, k))
     record(cell(id, i, k), ok, r.acc)
     const n = nextCell(s, id)
-    return { ok, note: ok ? `Feld geschafft.${n ? ` Weiter geht es mit ${secName(s, n[0])}, ${stepsOf(s).find(x => x[0] === n[1])[1]}.` : ' Alle Abschnitte sitzen.'}` : 'Ab 90 % zählt das Feld.' }
+    return { ok, go: ok && n && !(V.tab === 'heute' && was) ? ['Weiter', () => playCell(id, n[0], n[1])] : null, note: ok ? `Feld geschafft.${n ? ` Weiter geht es mit ${secName(s, n[0])}, ${stepsOf(s).find(x => x[0] === n[1])[1]}.` : ' Alle Abschnitte sitzen.'}` : 'Ab 90 % zählt das Feld.' }
   } })
 }
 
 // ---- Ereignisse ----
-const go = (tab, arg = null) => { V.tab = tab; V.arg = arg; V.del = null; const h = tab === 'pfad' && arg ? (arg === 'quellen' ? 'quellen' : 'lektion-' + arg) : arg ? 'stueck-' + arg : tab; if (location.hash !== '#' + h) location.hash = h; else render(); scrollTo(0, 0) }
+const go = (tab, arg = null) => { V.tab = tab; V.arg = arg; V.del = null; V.quiz = {}; const h = tab === 'pfad' && arg ? (arg === 'quellen' ? 'quellen' : 'lektion-' + arg) : arg ? 'stueck-' + arg : tab; if (location.hash !== '#' + h) location.hash = h; else { render(); land() } }
+history.scrollRestoration = 'manual'
+/** Holt ein Element nur dann in die Mitte, wenn es nicht ganz zu sehen ist. */
+function reveal(e) { if (!e) return; const r = e.getBoundingClientRect(); if (r.top < 70 || r.bottom > innerHeight - 8) e.scrollIntoView({ block: 'center' }) }
+/** Neue Seite: oben anfangen. Der Lernpfad zeigt die Lektion, bei der du gerade bist. */
+function land() {
+  scrollTo(0, 0)
+  if (V.tab !== 'pfad' || V.arg) return
+  const from = LESSONS.find(l => l.id === V.from)
+  reveal(from && !lessonDone(from) && document.querySelector(`.keys [data-l="${from.id}"]`) || document.querySelector('.keys .now'))
+}
+/** Zurück aus dem Spieler: gleiche Stelle, und der nächste Schritt ist zu sehen. */
+function resume(y) {
+  scrollTo(0, y)
+  for (const q of ['.drills .go', '.quiz.todo', '.next .go', '.way .now']) { const e = document.querySelector(q); if (e) { reveal(e); return } }
+}
 function route() {
   const h = location.hash.slice(1), m = /^(lektion|stueck)-(.+)$/.exec(h)
   if (player) { player.close(); player = null; stage.hidden = true; app.hidden = false; document.body.classList.remove('playing') }
   if (h === 'quellen') { V.tab = 'pfad'; V.arg = 'quellen' } else if (m) { V.tab = m[1] === 'lektion' ? 'pfad' : 'stuecke'; V.arg = m[2] } else { V.tab = ['heute', 'pfad', 'stuecke', 'fingersatz'].includes(h) ? h : 'heute'; V.arg = null }
-  render(); scrollTo(0, 0)
+  V.quiz = {}; render(); land()
 }
 const act = {
   tab: d => go(d.t), midi: () => connect(), settings, lesson: d => go('pfad', d.l), song: d => go('stuecke', d.id),

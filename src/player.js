@@ -40,6 +40,7 @@ export function openPlayer(root, song, o) {
   let t = st.a - 0.8, tv = t, W = 0, H = 0, G = null, kh = 0, dead = false, raf = 0, last = 0
   let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], handPos = {}, need = new Set(), used = 0
   const down = new Map(), pointers = new Map()
+  let follow = null // [Beschriftung, Funktion] für den Knopf nach geschaffter Übung
   let pick = null // offene Fingerwahl: { i, f, x, y, id, drag }
 
   root.innerHTML = `<section class="player" aria-label="Spieler">
@@ -179,7 +180,7 @@ export function openPlayer(root, song, o) {
     const lag = heads.length >= 2 && rest.length >= 3 ? mean(heads) - mean(rest) : 0
     const off = st.mode === 'tempo' && run.hit.size ? mean([...run.hit.values()]) : 0
     const res = { acc, mode: st.mode, hand: st.hand, rate: st.rate, a: st.a, b: st.b, whole: st.a <= (o.a ?? 0) + 0.01 && st.b >= (o.b ?? song.end) - 0.01 }
-    const { note = '', ok = false, next = false } = o.onResult?.(res) || {}
+    const { note = '', ok = false, next = false, go = null } = o.onResult?.(res) || {}
     if (st.repeat && acc >= 0.9 && st.mode === 'tempo' && st.rate < 1) { st.rate = Math.min(1, +(st.rate + 0.05).toFixed(2)); toast(`${pct(acc)} getroffen. Weiter mit ${Math.round(st.rate * 100)} %.`); again(); return }
     if (st.repeat) { toast(`${pct(acc)} getroffen.`); again(); return }
     const say = []
@@ -188,7 +189,8 @@ export function openPlayer(root, song, o) {
     if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song, +worst[0])}.`)
     if (!say.length && acc >= 0.95) say.push(st.mode === 'warten' ? 'Sauber. Jetzt im Tempo.' : st.rate < 1 ? 'Sauber. Du kannst schneller werden.' : 'Sauber gespielt.')
     // Der erste Knopf ist der empfohlene Schritt
-    const acts = [ok && ['exit', 'Weiter'], next && ['tempo', 'Jetzt im Tempo'], worst && ['spot', 'Stelle üben'], ['again', 'Nochmal'], !ok && ['exit', 'Fertig']].filter(Boolean)
+    follow = go
+    const acts = [go && ['next', go[0]], ok && !go && ['exit', 'Fertig'], next && ['tempo', 'Jetzt im Tempo'], worst && ['spot', 'Stelle üben'], ['again', 'Nochmal'], (go || !ok) && ['exit', 'Fertig']].filter(Boolean)
     $('pl-res').innerHTML = `<div class="result" role="dialog" aria-label="Ergebnis"><div class="big">${pct(acc)}</div><div><b>${st.mode === 'warten' ? 'ohne Fehlgriff' : 'getroffen'}</b>${say.map(x => `<p>${x}</p>`).join('')}${note ? `<p class="won">${note}</p>` : ''}</div>
       <div class="acts">${acts.map(([k, n], i) => `<button class="${i ? 'tb' : 'go'}" data-p="${k}" data-bar="${worst?.[0] ?? ''}">${n}</button>`).join('')}</div></div>`
     ui()
@@ -226,6 +228,7 @@ export function openPlayer(root, song, o) {
     if (d.p === 'again') again()
     if (d.p === 'tempo') { st.mode = 'tempo'; st.rate = 1; setLoop(st.a, st.b); start() }
     if (d.p === 'exit') { close(); o.onExit?.() }
+    if (d.p === 'next') { close(); o.onExit?.(); follow[1]() }
     if (d.p === 'repeat') { st.repeat = !st.repeat; ui() }
     if (d.p === 'aid') { st.aid = { voll: 'lage', lage: 'aus', aus: 'voll' }[st.aid]; if (!o.aid) { S.aid = st.aid; save() } ui() }
     if (d.p === 'staff') { S.staff = !S.staff; save(); layout(); ui() }
