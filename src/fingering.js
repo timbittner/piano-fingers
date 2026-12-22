@@ -318,44 +318,73 @@ const OFF = [0, 0, 2, 4, 6, 8] // entspannte Fingerabstände in Tasteneinheiten
 
 /**
  * Fasst Noten zu Handlagen zusammen. Eine Lage = jeder Finger hat genau eine Taste.
- * Ergebnis: [{from, to, s, e, keys:{finger: pitch}, move, idx}], move beschreibt den Weg in diese Lage.
+ * Ergebnis: [{s, e, keys:{finger: pitch}, hold, full, pose, move, idx}]
+ * move beschreibt den Weg in diese Lage, hold die Taste, auf der ein Finger dabei liegen bleibt.
+ * pose gilt nur für den ersten Ton: die Hand ist kurz enger, bevor sie sich neu öffnet.
  */
 export function positions(notes, fingers, hand, size = 'M') {
   const sl = slices(notes), S = SPAN[size], out = []
   let seg = null
-  const fits = (seg, ns) => ns.every(n => Object.entries(seg.keys).every(([g, p]) => {
-    g = +g
+  const pair = (g, p, n) => {
     const x = keyPos(p), y = keyPos(n.p)
     if (g === n.f) return x === y
     if (x === y) return false
     const { k, d } = reach(hand, { x, f: g }, { x: y, f: n.f }), s = S[k]
     return d >= Math.max(1, s[1]) && d <= s[4]
-  }))
+  }
+  const fits = (keys, ns) => ns.every(n => Object.entries(keys).every(([g, p]) => pair(+g, p, n)))
   sl.forEach((o, si) => {
     const ns = o.idx.map(i => ({ i, p: notes[i].p, f: fingers[i], s: notes[i].s, e: notes[i].e }))
     const all = o.idx.concat(o.dup), end = Math.max(...all.map(i => notes[i].e))
-    if (seg && fits(seg, ns)) { ns.forEach(n => { seg.keys[n.f] = n.p }); seg.e = Math.max(seg.e, end); seg.idx.push(...all); return }
-    const prev = seg
-    seg = { s: o.s, e: end, keys: {}, idx: [...all], move: null }
+    if (seg && fits(seg.keys, ns)) {
+      let keep = true
+      if (!fits(seg.hold, ns)) {
+        // Der liegende Finger wird woanders gebraucht. Lag er lange, ist das ein eigener Wechsel.
+        if (Object.keys(seg.keys).length >= 3 && ns.some(n => seg.hold[n.f])) keep = false
+        else { seg.lost = seg.hold; seg.till = o.s; seg.early = { ...seg.keys }; seg.hold = {} }
+      }
+      if (keep) { ns.forEach(n => { seg.keys[n.f] = n.p }); seg.e = Math.max(seg.e, end); seg.idx.push(...all); return }
+    }
+    const prev = seg, a = prev ? sl[si - 1].idx.map(i => ({ p: notes[i].p, f: fingers[i], e: notes[i].e })) : []
+    seg = { s: o.s, e: end, keys: {}, hold: {}, idx: [...all], move: null, a, b: ns }
     ns.forEach(n => { seg.keys[n.f] = n.p })
-    if (prev) seg.move = moveType(hand, prev, sl[si - 1].idx.map(i => ({ p: notes[i].p, f: fingers[i], e: notes[i].e })), ns, o.s)
+    if (a.length === 1 && o.s - a[0].e < 0.25 && !seg.keys[a[0].f] && fits({ [a[0].f]: a[0].p }, ns)) seg.hold = { [a[0].f]: a[0].p }
     out.push(seg)
   })
-  for (const q of out) q.full = fillKeys(q.keys, hand)
+  out.forEach((q, i) => {
+    q.full = fillKeys({ ...q.hold, ...q.keys }, hand)
+    if (i) q.move = moveType(hand, out[i - 1], q)
+    if (q.move?.type === 'close' && q.lost) q.pose = { till: q.till, full: { ...q.lost, ...q.early } }
+  })
+  for (const q of out) { delete q.a; delete q.b; delete q.lost; delete q.till; delete q.early }
   return out
 }
 
-function moveType(hand, prev, a, b, s) {
-  const g = sgn(hand), rest = s - Math.max(...a.map(n => n.e))
+/**
+ * under/over/swap: Griff am Daumen oder Fingerwechsel.
+ * stretch/close: ein Finger (hold) bleibt liegen, die Hand wird weiter oder enger.
+ * shift/jump: die ganze Hand wandert, ein Stück oder weit.
+ */
+function moveType(hand, prev, q) {
+  const g = sgn(hand), { a, b } = q, rest = q.s - Math.max(...a.map(n => n.e)), x = a[0], y = b[0], base = { f: y.f, from: x.f }
+  const both = [1, 2, 3, 4, 5].filter(f => prev.full[f] && q.full[f]), way = both.reduce((c, f) => c + keyPos(q.full[f]) - keyPos(prev.full[f]), 0) / Math.max(1, both.length)
+  const wander = type => ({ type, ...base, dir: Math.sign(way) || 1, rest })
+  if (rest >= 0.25) return wander('jump')
   if (a.length === 1 && b.length === 1) {
-    const [x, y] = [a[0], b[0]], d = (keyPos(y.p) - keyPos(x.p)) * g
+    const d = (keyPos(y.p) - keyPos(x.p)) * g
     if (x.f > 1 && y.f === 1 && d > 0 && d <= 8) return { type: 'under', f: 1, from: x.f }
     if (x.f === 1 && y.f > 1 && d < 0 && d >= -8) return { type: 'over', f: y.f, from: 1 }
-    if (x.p === y.p) return { type: 'swap', f: y.f, from: x.f }
-    if (Math.abs(d) <= 8 && rest < 0.25) return { type: (d > 0) === (y.f > x.f) && Math.abs(d) > 2 * Math.abs(y.f - x.f) + 1 ? 'stretch' : 'shift', f: y.f, from: x.f, dir: Math.sign(d) * g }
+    if (x.p === y.p) return { type: 'swap', ...base }
   }
-  const c = n => n.reduce((q, m) => q + keyPos(m.p) - g * OFF[m.f], 0) / n.length
-  return { type: 'jump', f: b[0].f, from: a[0].f, dir: Math.sign(c(b) - c(a)), rest }
+  const old = { ...prev.hold, ...prev.keys }, now = { ...q.hold, ...q.keys }, wide = o => { const k = Object.values(o).map(keyPos); return Math.max(...k) - Math.min(...k) }
+  const stay = [a.find(n => now[n.f] === n.p)?.f, ...Object.keys(now).map(Number).filter(f => old[f] === now[f])].find(Boolean)
+  if (stay) {
+    const p = now[stay], m = b.find(n => n.f !== stay) || y, far = Math.abs(keyPos(m.p) - keyPos(p)) - Math.abs(keyPos(prev.full[m.f] ?? m.p) - keyPos(p))
+    return { type: (wide(q.full) - wide(prev.full) || far) > 0 ? 'stretch' : 'close', ...base, hold: stay, dir: Math.sign(keyPos(m.p) - keyPos(p)) || 1 }
+  }
+  const l = q.lost && +Object.keys(q.lost)[0]
+  if (l && Math.abs(keyPos(y.p) - keyPos(q.lost[l])) < Math.abs(keyPos(prev.full[y.f] ?? y.p) - keyPos(q.lost[l]))) return { type: 'close', ...base, hold: l, dir: Math.sign(way) || 1 }
+  return wander(Math.abs(way) <= 4.5 ? 'shift' : 'jump')
 }
 
 // Nicht benutzte Finger liegen auf den nächsten freien weißen Tasten.

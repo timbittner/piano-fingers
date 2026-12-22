@@ -356,10 +356,21 @@ export function openPlayer(root, song, o) {
     if (st.aid !== 'aus') for (const h of song.hands) if (mine({ h }) || st.mode === 'hoeren') song.pos[h].forEach((p, i, ps) => {
       const y1 = y(p.s), end = ps[i + 1] ? Math.min(ps[i + 1].s, Math.max(p.e, p.s + 0.1)) : p.e, y0 = y(end)
       if (y1 < 0 || y0 > top) return
-      const xs = Object.values(p.full).map(q => G.keys[q]).filter(Boolean)
-      if (!xs.length) return
-      const x0 = Math.min(...xs.map(k => k.x)), x1 = Math.max(...xs.map(k => k.x + k.w))
-      cx.globalAlpha = 0.16; cx.fillStyle = COL[h]; rr(cx, x0 + 1, y0 + 2, x1 - x0 - 2, y1 - y0 - 4, 9); cx.fill(); cx.globalAlpha = 1
+      const area = (full, ya, yb) => {
+        const xs = Object.values(full).map(q => G.keys[q]).filter(Boolean)
+        if (!xs.length) return [0, 0]
+        const x0 = Math.min(...xs.map(k => k.x)), x1 = Math.max(...xs.map(k => k.x + k.w))
+        if (ya - yb > 5) { cx.globalAlpha = 0.16; cx.fillStyle = COL[h]; rr(cx, x0 + 1, yb + 2, x1 - x0 - 2, ya - yb - 4, 9); cx.fill(); cx.globalAlpha = 1 }
+        return [x0, x1]
+      }
+      const cut = p.pose ? y(Math.min(p.pose.till, end)) : y1, [x0, x1] = area(p.full, cut, y0)
+      if (p.pose) area(p.pose.full, y1, cut)
+      // Der Finger, der liegen bleibt, verbindet beide Felder
+      const stay = p.move?.hold, k = stay && G.keys[(p.pose?.full || p.full)[stay]]
+      if (k) {
+        const a = Math.min(y1 + 30, y(ps[i - 1].s)), b = Math.max(y1 - 30, y0)
+        cx.globalAlpha = 0.5; cx.fillStyle = COL[h]; rr(cx, k.c - 5, b, 10, a - b, 5); cx.fill(); cx.globalAlpha = 1
+      }
       if (p.move && y1 < top + 4) chips.push({ h, y: y1, x0, x1, l: moveLabel(p.move) })
     })
     // Noten
@@ -425,11 +436,15 @@ export function openPlayer(root, song, o) {
   function hand(h, lit) {
     const i = segAt(h)
     if (i == null) return
-    const ps = song.pos[h], seg = ps[i], fw = Math.max(20, Math.min(34, G.ww * 0.66)), tips = (handPos[h] ||= {})
+    const ps = song.pos[h], seg = ps[i], narrow = seg.pose && (st.mode === 'warten' && mine({ h }) ? (groups[gi]?.s ?? 1e9) < seg.pose.till - 0.02 : tv < seg.pose.till - 0.12), full = narrow ? seg.pose.full : seg.full, fw = Math.max(20, Math.min(34, G.ww * 0.66)), tips = (handPos[h] ||= {})
     for (let f = 1; f <= 5; f++) {
-      const k = G.keys[seg.full[f]]
-      if (!k) { delete tips[f]; continue }
-      const x = k.c, y = tipY(k.p, f), q = tips[f]
+      let k = G.keys[full[f]], x = k?.c, y = k && tipY(k.p, f)
+      if (!k && narrow) { // enge Hand: die übrigen Finger liegen dicht dazwischen
+        const lo = Math.max(...Object.keys(full).filter(q => q < f)), hi = Math.min(...Object.keys(full).filter(q => q > f)), A = G.keys[full[lo]], B = G.keys[full[hi]]
+        if (A && B) { x = A.c + (B.c - A.c) * (f - lo) / (hi - lo); y = H - kh * 0.4 }
+      }
+      if (x == null) { delete tips[f]; continue }
+      const q = tips[f]
       if (!q) tips[f] = { x, y }; else { q.x += (x - q.x) * 0.22; q.y += (y - q.y) * 0.22 }
     }
     const have = [1, 2, 3, 4, 5].filter(f => tips[f])
@@ -442,6 +457,8 @@ export function openPlayer(root, song, o) {
     // nächste Lage
     const nxt = ps[i + 1]
     if (nxt?.move && nxt.s < st.b - 0.02 && nxt.s - tv < 1.6 && nxt.s > tv - 0.3) {
+      const stay = tips[nxt.move.hold]
+      if (stay) { cx.lineWidth = 3; cx.strokeStyle = h === 'R' ? '#1d5a88' : '#8a4c0e'; cx.beginPath(); cx.arc(stay.x, stay.y, fw / 2 + 5, 0, 7); cx.stroke() }
       const f = nxt.move.f, k = G.keys[nxt.keys[f]], from = tips[nxt.move.type === 'under' ? 1 : f]
       if (k && from) {
         const x = k.c, y = tipY(k.p, f), low = nxt.move.type === 'under'
@@ -457,7 +474,7 @@ export function openPlayer(root, song, o) {
     }
     cx.textAlign = 'center'; cx.textBaseline = 'middle'
     for (const f of have) {
-      const p = tips[f], used = seg.keys[f] != null, on = lit[seg.full[f]] && used
+      const p = tips[f], used = seg.keys[f] != null, on = lit[full[f]] && used
       cx.beginPath(); cx.arc(p.x, p.y, on ? fw / 2 + 2 : fw / 2 - 1, 0, 7)
       cx.fillStyle = on ? COL.ink : used ? COL[h] : h === 'R' ? '#dcebf5' : '#f7e6d3'; cx.fill()
       cx.fillStyle = on ? '#fff' : used ? COL.ink : '#6d7577'; cx.font = `700 ${Math.round(fw * 0.56)}px Figtree, sans-serif`; cx.fillText(f, p.x, p.y + 1)

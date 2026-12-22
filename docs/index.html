@@ -160,16 +160,16 @@ body.playing { overflow: hidden; background: var(--pet) }
         title: "Versetzen in der Pause",
         fig: { hand: "R", keys: "c4 d4 e4 f4 g4", to: "g4 a4 b4 c5 d5" },
         text: ["Kommt nach einer Pause oder einem langen Ton eine neue Tongruppe, hebst du die Hand und legst sie neu auf. Mehr ist es nicht.", "Such dir das Ziel des Daumens mit den Augen, bevor du loslässt. Der Rest der Hand fällt dann von selbst auf seine Tasten."],
-        tip: "In den Fallnoten erkennst du das am neuen farbigen Feld. Das nächste Feld ist die nächste Lage.",
-        d: [{ t: "Von C nach G", r: "c4/1 d4/2 e4/3:2 | g4/1 a4/2 b4/3:2 | c4/1 d4/2 e4/3 f4/4 | g4/1 a4/2 b4/3:2 | c4/1:4", bpm: 84 }, { t: "Links von G nach C", l: "g3/1 f3/2 e3/3:2 | d3/1 c3/2 b2/3:2 | g3/1 f3/2 e3/3 d3/4 | c3/5:4", bpm: 80 }]
+        tip: "In den Fallnoten erkennst du das am neuen farbigen Feld: Es liegt als Ganzes woanders, kein Finger bleibt liegen.",
+        d: [{ t: "Von C nach G", r: "c4/1 d4/2 e4/3 -:1 | g4/1 a4/2 b4/3 -:1 | c4/1 e4/3 d4/2 -:1 | g4/1 b4/3 a4/2 -:1 | c4/1:4", bpm: 84 }, { t: "Links von G nach C", l: "g3/1 f3/2 e3/3 -:1 | d3/1 c3/2 b2/3 -:1 | g3/1 f3/2 e3/3 d3/4 | c3/5:4", bpm: 80 }]
       },
       {
         id: "v2",
         title: "Strecken",
         fig: { hand: "R", keys: "c4 - - g4 a4" },
-        text: ["Die Finger müssen nicht auf Nachbartasten liegen. Zwischen Daumen und Zeigefinger ist viel Platz, dort öffnet sich die Hand am leichtesten.", "Bei Morgen kommt der Weihnachtsmann reicht einmal öffnen: Daumen auf C, Ringfinger auf G, kleiner Finger auf A."],
+        text: ["Die Finger müssen nicht auf Nachbartasten liegen. Zwischen Daumen und Zeigefinger ist viel Platz, dort öffnet sich die Hand am leichtesten.", "Der Unterschied zum Versetzen: Ein Finger bleibt auf seiner Taste, hier der Daumen auf C. Nur die anderen gehen weiter hinaus. Im Spieler wird das Feld breiter, und ein heller Strich zeigt den Finger, der bleibt.", "Bei Morgen kommt der Weihnachtsmann reicht einmal öffnen: Daumen auf C, Ringfinger auf G, kleiner Finger auf A."],
         tip: "Zwischen 3, 4 und 5 ist wenig Spielraum. Wenn es dort zieht, ist es der falsche Fingersatz.",
-        d: [{ t: "Öffnen", r: "c4/1 c4/1 g4/4 g4/4 | a4/5 a4/5 g4/4:2 | c4/1 g4/4 a4/5 g4/4 | c4/1:4", bpm: 84 }, { t: "Öffnen und zurück", r: "c4/1 d4/2 e4/3 g4/5 | c4/1 e4/2 a4/5 g4/4 | f4/4 e4/3 d4/2 c4/1", bpm: 80 }],
+        d: [{ t: "Öffnen", r: "c4/1 d4/2 e4/3 c4/1 | g4/4 a4/5 g4/4:2 | c4/1 g4/4 a4/5 g4/4 | c4/1:4", bpm: 84 }, { t: "Öffnen und zurück", r: "c4/1 d4/2 e4/3 g4/5 | c4/1 e4/2 a4/5 g4/4 | f4/4 e4/3 d4/2 c4/1", bpm: 80 }],
         z: [{ q: "Welcher Finger nimmt das A am bequemsten?", hand: "R", seq: "c4/1 g4/4 a4/?", a: 5, w: "G und A sind Nachbarn. Nach 4 kommt 5, die Hand bleibt offen liegen." }]
       },
       {
@@ -788,51 +788,85 @@ body.playing { overflow: hidden; background: var(--pet) }
     const min = Math.min(...out.map((o) => o.cost));
     return out.map((o) => ({ ...o, extra: o.cost - min })).sort((a, b) => a.cost - b.cost);
   }
-  var OFF = [0, 0, 2, 4, 6, 8];
   function positions(notes, fingers, hand, size = "M") {
     const sl = slices(notes), S2 = SPAN[size], out = [];
     let seg = null;
-    const fits = (seg2, ns) => ns.every((n) => Object.entries(seg2.keys).every(([g, p]) => {
-      g = +g;
+    const pair = (g, p, n) => {
       const x = keyPos(p), y = keyPos(n.p);
       if (g === n.f) return x === y;
       if (x === y) return false;
       const { k, d } = reach(hand, { x, f: g }, { x: y, f: n.f }), s = S2[k];
       return d >= Math.max(1, s[1]) && d <= s[4];
-    }));
+    };
+    const fits = (keys, ns) => ns.every((n) => Object.entries(keys).every(([g, p]) => pair(+g, p, n)));
     sl.forEach((o, si) => {
       const ns = o.idx.map((i) => ({ i, p: notes[i].p, f: fingers[i], s: notes[i].s, e: notes[i].e }));
       const all = o.idx.concat(o.dup), end = Math.max(...all.map((i) => notes[i].e));
-      if (seg && fits(seg, ns)) {
-        ns.forEach((n) => {
-          seg.keys[n.f] = n.p;
-        });
-        seg.e = Math.max(seg.e, end);
-        seg.idx.push(...all);
-        return;
+      if (seg && fits(seg.keys, ns)) {
+        let keep2 = true;
+        if (!fits(seg.hold, ns)) {
+          if (Object.keys(seg.keys).length >= 3 && ns.some((n) => seg.hold[n.f])) keep2 = false;
+          else {
+            seg.lost = seg.hold;
+            seg.till = o.s;
+            seg.early = { ...seg.keys };
+            seg.hold = {};
+          }
+        }
+        if (keep2) {
+          ns.forEach((n) => {
+            seg.keys[n.f] = n.p;
+          });
+          seg.e = Math.max(seg.e, end);
+          seg.idx.push(...all);
+          return;
+        }
       }
-      const prev = seg;
-      seg = { s: o.s, e: end, keys: {}, idx: [...all], move: null };
+      const prev = seg, a = prev ? sl[si - 1].idx.map((i) => ({ p: notes[i].p, f: fingers[i], e: notes[i].e })) : [];
+      seg = { s: o.s, e: end, keys: {}, hold: {}, idx: [...all], move: null, a, b: ns };
       ns.forEach((n) => {
         seg.keys[n.f] = n.p;
       });
-      if (prev) seg.move = moveType(hand, prev, sl[si - 1].idx.map((i) => ({ p: notes[i].p, f: fingers[i], e: notes[i].e })), ns, o.s);
+      if (a.length === 1 && o.s - a[0].e < 0.25 && !seg.keys[a[0].f] && fits({ [a[0].f]: a[0].p }, ns)) seg.hold = { [a[0].f]: a[0].p };
       out.push(seg);
     });
-    for (const q of out) q.full = fillKeys(q.keys, hand);
+    out.forEach((q, i) => {
+      q.full = fillKeys({ ...q.hold, ...q.keys }, hand);
+      if (i) q.move = moveType(hand, out[i - 1], q);
+      if (q.move?.type === "close" && q.lost) q.pose = { till: q.till, full: { ...q.lost, ...q.early } };
+    });
+    for (const q of out) {
+      delete q.a;
+      delete q.b;
+      delete q.lost;
+      delete q.till;
+      delete q.early;
+    }
     return out;
   }
-  function moveType(hand, prev, a, b, s) {
-    const g = sgn(hand), rest = s - Math.max(...a.map((n) => n.e));
+  function moveType(hand, prev, q) {
+    const g = sgn(hand), { a, b } = q, rest = q.s - Math.max(...a.map((n) => n.e)), x = a[0], y = b[0], base = { f: y.f, from: x.f };
+    const both = [1, 2, 3, 4, 5].filter((f) => prev.full[f] && q.full[f]), way = both.reduce((c, f) => c + keyPos(q.full[f]) - keyPos(prev.full[f]), 0) / Math.max(1, both.length);
+    const wander = (type) => ({ type, ...base, dir: Math.sign(way) || 1, rest });
+    if (rest >= 0.25) return wander("jump");
     if (a.length === 1 && b.length === 1) {
-      const [x, y] = [a[0], b[0]], d = (keyPos(y.p) - keyPos(x.p)) * g;
+      const d = (keyPos(y.p) - keyPos(x.p)) * g;
       if (x.f > 1 && y.f === 1 && d > 0 && d <= 8) return { type: "under", f: 1, from: x.f };
       if (x.f === 1 && y.f > 1 && d < 0 && d >= -8) return { type: "over", f: y.f, from: 1 };
-      if (x.p === y.p) return { type: "swap", f: y.f, from: x.f };
-      if (Math.abs(d) <= 8 && rest < 0.25) return { type: d > 0 === y.f > x.f && Math.abs(d) > 2 * Math.abs(y.f - x.f) + 1 ? "stretch" : "shift", f: y.f, from: x.f, dir: Math.sign(d) * g };
+      if (x.p === y.p) return { type: "swap", ...base };
     }
-    const c = (n) => n.reduce((q, m) => q + keyPos(m.p) - g * OFF[m.f], 0) / n.length;
-    return { type: "jump", f: b[0].f, from: a[0].f, dir: Math.sign(c(b) - c(a)), rest };
+    const old = { ...prev.hold, ...prev.keys }, now = { ...q.hold, ...q.keys }, wide = (o) => {
+      const k = Object.values(o).map(keyPos);
+      return Math.max(...k) - Math.min(...k);
+    };
+    const stay = [a.find((n) => now[n.f] === n.p)?.f, ...Object.keys(now).map(Number).filter((f) => old[f] === now[f])].find(Boolean);
+    if (stay) {
+      const p = now[stay], m = b.find((n) => n.f !== stay) || y, far = Math.abs(keyPos(m.p) - keyPos(p)) - Math.abs(keyPos(prev.full[m.f] ?? m.p) - keyPos(p));
+      return { type: (wide(q.full) - wide(prev.full) || far) > 0 ? "stretch" : "close", ...base, hold: stay, dir: Math.sign(keyPos(m.p) - keyPos(p)) || 1 };
+    }
+    const l = q.lost && +Object.keys(q.lost)[0];
+    if (l && Math.abs(keyPos(y.p) - keyPos(q.lost[l])) < Math.abs(keyPos(prev.full[y.f] ?? y.p) - keyPos(q.lost[l]))) return { type: "close", ...base, hold: l, dir: Math.sign(way) || 1 };
+    return wander(Math.abs(way) <= 4.5 ? "shift" : "jump");
   }
   function fillKeys(keys, hand) {
     const g = sgn(hand), full = { ...keys }, have = Object.keys(keys).map(Number).sort();
@@ -1208,8 +1242,8 @@ body.playing { overflow: hidden; background: var(--pet) }
     return i;
   };
   var plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
-  var MOVE = { under: "Daumen unter", over: "drüber", shift: "Hand rückt", stretch: "Strecken", jump: "Hand versetzen", swap: "Fingerwechsel" };
-  var moveLabel = (m) => !m ? "" : m.type === "over" ? `${m.f} drüber` : MOVE[m.type];
+  var MOVE = { under: "Daumen unter", over: "drüber", shift: "Hand rückt", stretch: "Strecken", close: "Zusammenziehen", jump: "Hand versetzen", swap: "Fingerwechsel" };
+  var moveLabel = (m) => !m ? "" : m.type === "over" ? `${m.f} drüber` : m.hold ? `${MOVE[m.type]}, ${m.hold} bleibt` : MOVE[m.type];
   function why(song2, i, names) {
     const n = song2.notes[i], P2 = song2.pos[n.h][n.pos], nm = (p) => noteName(p, names), out = [];
     if (n.mine) out.push(`Finger ${n.f} hast du selbst festgelegt.`);
@@ -1220,7 +1254,8 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (mv.type === "under") out.push(`Der Daumen geht unter Finger ${mv.from} durch. So bekommt die Hand fünf frische Finger, ohne abzusetzen.`);
       else if (mv.type === "over") out.push(`Finger ${mv.f} greift über den Daumen hinweg. Der Daumen war der letzte freie Finger in dieser Richtung.`);
       else if (mv.type === "swap") out.push(`Dieselbe Taste, anderer Finger. Damit liegt die Hand schon richtig für ${plural(rest, "den nächsten Ton", "die nächsten Töne")}.`);
-      else if (mv.type === "stretch") out.push(`Die Hand öffnet sich ${dir}, ohne abzusetzen.`);
+      else if (mv.type === "stretch") out.push(`Finger ${mv.hold} bleibt auf seiner Taste liegen, die Hand öffnet sich ${dir}.`);
+      else if (mv.type === "close") out.push(`Finger ${mv.hold} bleibt auf seiner Taste liegen, die anderen rücken heran.${P2.pose ? " Danach öffnet sich die Hand in die neue Lage." : ""}`);
       else if (mv.type === "shift") out.push(`Die Hand rückt ${dir} nach und liegt danach wieder entspannt.`);
       else out.push(`Neue Lage: Die Hand wandert ${dir}.${mv.rest > 0.15 ? ` Zeit dafür ist da, vorher liegt eine Pause von ${mv.rest.toFixed(1).replace(".", ",")} s.` : " Der letzte Ton davor darf dafür etwas kürzer sein."}`);
       if (n.school === 1) out.push("Das entspricht dem Schulfingersatz dieser Tonleiter.");
@@ -2078,14 +2113,30 @@ body.playing { overflow: hidden; background: var(--pet) }
         for (const h of song2.hands) if (mine({ h }) || st.mode === "hoeren") song2.pos[h].forEach((p, i, ps) => {
           const y1 = y(p.s), end = ps[i + 1] ? Math.min(ps[i + 1].s, Math.max(p.e, p.s + 0.1)) : p.e, y0 = y(end);
           if (y1 < 0 || y0 > top) return;
-          const xs = Object.values(p.full).map((q) => G.keys[q]).filter(Boolean);
-          if (!xs.length) return;
-          const x0 = Math.min(...xs.map((k) => k.x)), x1 = Math.max(...xs.map((k) => k.x + k.w));
-          cx.globalAlpha = 0.16;
-          cx.fillStyle = COL[h];
-          rr(cx, x0 + 1, y0 + 2, x1 - x0 - 2, y1 - y0 - 4, 9);
-          cx.fill();
-          cx.globalAlpha = 1;
+          const area = (full, ya, yb) => {
+            const xs = Object.values(full).map((q) => G.keys[q]).filter(Boolean);
+            if (!xs.length) return [0, 0];
+            const x02 = Math.min(...xs.map((k2) => k2.x)), x12 = Math.max(...xs.map((k2) => k2.x + k2.w));
+            if (ya - yb > 5) {
+              cx.globalAlpha = 0.16;
+              cx.fillStyle = COL[h];
+              rr(cx, x02 + 1, yb + 2, x12 - x02 - 2, ya - yb - 4, 9);
+              cx.fill();
+              cx.globalAlpha = 1;
+            }
+            return [x02, x12];
+          };
+          const cut = p.pose ? y(Math.min(p.pose.till, end)) : y1, [x0, x1] = area(p.full, cut, y0);
+          if (p.pose) area(p.pose.full, y1, cut);
+          const stay = p.move?.hold, k = stay && G.keys[(p.pose?.full || p.full)[stay]];
+          if (k) {
+            const a = Math.min(y1 + 30, y(ps[i - 1].s)), b = Math.max(y1 - 30, y0);
+            cx.globalAlpha = 0.5;
+            cx.fillStyle = COL[h];
+            rr(cx, k.c - 5, b, 10, a - b, 5);
+            cx.fill();
+            cx.globalAlpha = 1;
+          }
           if (p.move && y1 < top + 4) chips.push({ h, y: y1, x0, x1, l: moveLabel(p.move) });
         });
       }
@@ -2202,14 +2253,21 @@ body.playing { overflow: hidden; background: var(--pet) }
     function hand(h, lit) {
       const i = segAt(h);
       if (i == null) return;
-      const ps = song2.pos[h], seg = ps[i], fw = Math.max(20, Math.min(34, G.ww * 0.66)), tips = handPos[h] ||= {};
+      const ps = song2.pos[h], seg = ps[i], narrow = seg.pose && (st.mode === "warten" && mine({ h }) ? (groups[gi]?.s ?? 1e9) < seg.pose.till - 0.02 : tv < seg.pose.till - 0.12), full = narrow ? seg.pose.full : seg.full, fw = Math.max(20, Math.min(34, G.ww * 0.66)), tips = handPos[h] ||= {};
       for (let f = 1; f <= 5; f++) {
-        const k = G.keys[seg.full[f]];
-        if (!k) {
+        let k = G.keys[full[f]], x = k?.c, y = k && tipY(k.p, f);
+        if (!k && narrow) {
+          const lo = Math.max(...Object.keys(full).filter((q2) => q2 < f)), hi = Math.min(...Object.keys(full).filter((q2) => q2 > f)), A = G.keys[full[lo]], B = G.keys[full[hi]];
+          if (A && B) {
+            x = A.c + (B.c - A.c) * (f - lo) / (hi - lo);
+            y = H - kh * 0.4;
+          }
+        }
+        if (x == null) {
           delete tips[f];
           continue;
         }
-        const x = k.c, y = tipY(k.p, f), q = tips[f];
+        const q = tips[f];
         if (!q) tips[f] = { x, y };
         else {
           q.x += (x - q.x) * 0.22;
@@ -2233,6 +2291,14 @@ body.playing { overflow: hidden; background: var(--pet) }
       cx.globalAlpha = 1;
       const nxt = ps[i + 1];
       if (nxt?.move && nxt.s < st.b - 0.02 && nxt.s - tv < 1.6 && nxt.s > tv - 0.3) {
+        const stay = tips[nxt.move.hold];
+        if (stay) {
+          cx.lineWidth = 3;
+          cx.strokeStyle = h === "R" ? "#1d5a88" : "#8a4c0e";
+          cx.beginPath();
+          cx.arc(stay.x, stay.y, fw / 2 + 5, 0, 7);
+          cx.stroke();
+        }
         const f = nxt.move.f, k = G.keys[nxt.keys[f]], from = tips[nxt.move.type === "under" ? 1 : f];
         if (k && from) {
           const x = k.c, y = tipY(k.p, f), low = nxt.move.type === "under";
@@ -2261,7 +2327,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       cx.textAlign = "center";
       cx.textBaseline = "middle";
       for (const f of have) {
-        const p = tips[f], used2 = seg.keys[f] != null, on = lit[seg.full[f]] && used2;
+        const p = tips[f], used2 = seg.keys[f] != null, on = lit[full[f]] && used2;
         cx.beginPath();
         cx.arc(p.x, p.y, on ? fw / 2 + 2 : fw / 2 - 1, 0, 7);
         cx.fillStyle = on ? COL.ink : used2 ? COL[h] : h === "R" ? "#dcebf5" : "#f7e6d3";
@@ -2449,7 +2515,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 22.12.2026, 12:40 (b098225)</footer>`;
+  <footer class="wrap ver">Version 22.12.2026, 15:47 (0232d6f)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();

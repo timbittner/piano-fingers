@@ -255,8 +255,8 @@ export const barNo = (song, i) => i + (song.pick ? 0 : 1)
 export const barAt = (song, t) => { let i = 0; while (i + 1 < song.bars.length && song.bars[i + 1] <= t + 0.02) i++; return i }
 
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`
-export const MOVE = { under: 'Daumen unter', over: 'drüber', shift: 'Hand rückt', stretch: 'Strecken', jump: 'Hand versetzen', swap: 'Fingerwechsel' }
-export const moveLabel = m => !m ? '' : m.type === 'over' ? `${m.f} drüber` : MOVE[m.type]
+export const MOVE = { under: 'Daumen unter', over: 'drüber', shift: 'Hand rückt', stretch: 'Strecken', close: 'Zusammenziehen', jump: 'Hand versetzen', swap: 'Fingerwechsel' }
+export const moveLabel = m => !m ? '' : m.type === 'over' ? `${m.f} drüber` : m.hold ? `${MOVE[m.type]}, ${m.hold} bleibt` : MOVE[m.type]
 
 /** Ein bis zwei Sätze, warum diese Note diesen Finger hat. */
 export function why(song, i, names) {
@@ -269,7 +269,8 @@ export function why(song, i, names) {
     if (mv.type === 'under') out.push(`Der Daumen geht unter Finger ${mv.from} durch. So bekommt die Hand fünf frische Finger, ohne abzusetzen.`)
     else if (mv.type === 'over') out.push(`Finger ${mv.f} greift über den Daumen hinweg. Der Daumen war der letzte freie Finger in dieser Richtung.`)
     else if (mv.type === 'swap') out.push(`Dieselbe Taste, anderer Finger. Damit liegt die Hand schon richtig für ${plural(rest, 'den nächsten Ton', 'die nächsten Töne')}.`)
-    else if (mv.type === 'stretch') out.push(`Die Hand öffnet sich ${dir}, ohne abzusetzen.`)
+    else if (mv.type === 'stretch') out.push(`Finger ${mv.hold} bleibt auf seiner Taste liegen, die Hand öffnet sich ${dir}.`)
+    else if (mv.type === 'close') out.push(`Finger ${mv.hold} bleibt auf seiner Taste liegen, die anderen rücken heran.${P.pose ? ' Danach öffnet sich die Hand in die neue Lage.' : ''}`)
     else if (mv.type === 'shift') out.push(`Die Hand rückt ${dir} nach und liegt danach wieder entspannt.`)
     else out.push(`Neue Lage: Die Hand wandert ${dir}.${mv.rest > 0.15 ? ` Zeit dafür ist da, vorher liegt eine Pause von ${mv.rest.toFixed(1).replace('.', ',')} s.` : ' Der letzte Ton davor darf dafür etwas kürzer sein.'}`)
     if (n.school === 1) out.push('Das entspricht dem Schulfingersatz dieser Tonleiter.')
