@@ -1,0 +1,14 @@
+{
+  "name": "piano-fingers",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "devDependencies": {
+    "@fontsource-variable/figtree": "^5.3.1",
+    "esbuild": "^0.28.2"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/content.mjs && node tests/bench.mjs && node build.mjs && node tests/browser.mjs"
+  }
+}

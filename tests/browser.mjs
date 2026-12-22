@@ -1,0 +1,125 @@
+// Ende-zu-Ende-Test mit simuliertem MIDI-Klavier. SHOT=ordner legt Bilder ab.
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import fs from 'node:fs'
+const { chromium } = createRequire(import.meta.url)('playwright')
+const url = 'file://' + path.resolve('docs/index.html'), shot = process.env.SHOT
+const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
+let bad = 0
+const ok = (c, m, x = '') => { if (!c) bad++; console.log(c ? 'ok    ' : 'FEHLER', m, x) }
+const mock = () => {
+  const inp = { name: 'Testklavier', id: 'i', state: 'connected', onmidimessage: null }, outp = { name: 'Testklavier', id: 'o', state: 'connected', log: [], send(d) { this.log.push([...d]) } }
+  window.__in = inp; window.__out = outp
+  navigator.requestMIDIAccess = async () => ({ inputs: new Map([['i', inp]]), outputs: new Map([['o', outp]]), onstatechange: null })
+  window.key = (p, on = true) => inp.onmidimessage({ data: [on ? 0x90 : 0x80, p, on ? 80 : 0] })
+}
+async function page(o = {}, midi = true) {
+  const c = await b.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, ...o }), p = await c.newPage()
+  p.errs = []; p.on('pageerror', e => p.errs.push(e.message)); p.on('console', m => m.type() === 'error' && p.errs.push(m.text()))
+  if (midi) await p.addInitScript(mock)
+  await p.goto(url); await p.evaluate(() => document.fonts.ready)
+  p.pic = async n => { if (shot) await p.screenshot({ path: `${shot}/${n}.png` }) }
+  return p
+}
+// Roboter: spielt im Tempo-Modus jede fällige Note
+const robot = (p, skip = 0) => p.evaluate(skip => new Promise(res => {
+  let n = 0; const seen = new Set()
+  const f = () => {
+    const s = window.__player?.state
+    if (!s || document.querySelector('.result')) return res(n)
+    for (const g of s.groups) for (const x of g.notes) if (!seen.has(x.i) && s.t >= x.s - 0.02) { seen.add(x.i); if (!skip || ++n % skip) { key(x.p); setTimeout(() => key(x.p, false), 60) } }
+    setTimeout(f, 8)
+  }; f()
+}), skip)
+const wait = p => p.evaluate(() => new Promise(res => {
+  const f = () => { const s = window.__player?.state; if (!s || document.querySelector('.result')) return res(); const g = s.groups[s.gi]; if (g) for (const n of g.notes) if (!g.got.has(n.p)) { key(n.p); key(n.p, false) } setTimeout(f, 90) }; f()
+}))
+
+async function flows() {
+  const p = await page()
+  ok(await p.locator('.midi.bereit').count() === 1, 'MIDI-Klavier erkannt')
+  await p.pic('heute')
+  await p.click('nav >> text=Lernpfad'); await p.pic('pfad')
+  await p.click('.keys button >> nth=0'); await p.pic('lektion')
+  await p.click('.dr >> nth=0 >> text=Im Tempo'); await p.waitForSelector('.player')
+  await p.click('#pl-play'); await robot(p)
+  ok(/^(9\d|100) %/.test(await p.textContent('.result .big')), 'Übung im Tempo fehlerfrei gespielt', await p.textContent('.result .big'))
+  ok(await p.locator('text=Übung geschafft').count() === 1, 'Übung zählt als geschafft'); await p.pic('ergebnis')
+  await p.click('.result >> text=Fertig')
+  ok(await p.locator('.dr.ok').count() === 1, 'Fortschritt gespeichert')
+  // Warten-Modus mit Fehlgriff
+  await p.click('.dr >> nth=1 >> text=Langsam'); await p.click('#pl-play'); await p.waitForTimeout(1200)
+  const t0 = await p.evaluate(() => window.__player.state.t); await p.waitForTimeout(400)
+  ok(Math.abs(await p.evaluate(() => window.__player.state.t) - t0) < 1e-6, 'Warten-Modus hält an')
+  await p.evaluate(() => { key(61); key(61, false) }); await wait(p)
+  const r = await p.textContent('.result'); ok(/Takt 1/.test(r) && !/100 %/.test(r), 'Fehlgriff erkannt, Takt genannt')
+  await p.click('text=Stelle üben'); ok(await p.locator('.result').count() === 0, 'Stelle üben startet Schleife')
+  await p.click('[data-p=exit]')
+  // Stück, beide Hände, Bilder während des Spiels
+  await p.goto(url + '#stueck-menuett'); await p.waitForSelector('.way'); await p.pic('stueck')
+  await p.click('text=Ganz durchgehen'); await p.click('#pl-play'); await p.waitForTimeout(700)
+  await p.evaluate(async () => { for (let i = 0; i < 12; i++) { const s = window.__player.state, g = s.groups[s.gi]; for (const n of g.notes) { key(n.p); key(n.p, false) } await new Promise(r => setTimeout(r, 260)) } })
+  await p.waitForTimeout(500); await p.pic('spieler')
+  await p.click('#pl-staff'); await p.waitForTimeout(300); await p.pic('spieler-noten'); await p.click('#pl-staff')
+  await p.click('[data-hand=R]'); await p.click('[data-mode=tempo]'); await p.click('[data-sec="0"]'); await p.click('#pl-play'); await robot(p, 5)
+  const acc = parseInt(await p.textContent('.result .big')); ok(acc >= 70 && acc <= 85, 'Jede fünfte Note ausgelassen', acc + ' %')
+  await p.click('.result >> text=Fertig')
+  // Ausgabe auf dem Klavier und Echo-Filter
+  await p.click('[aria-label=Einstellungen]'); await p.selectOption('#se-out', 'Testklavier'); await p.pic('einstellungen'); await p.click('text=Schließen')
+  await p.click('text=Vorspielen'); await p.click('#pl-play'); await p.waitForTimeout(1500)
+  ok(await p.evaluate(() => window.__out.log.filter(x => x[0] === 0x90).length) >= 3, 'Vorspielen klingt über das Klavier'); await p.click('[data-p=exit]')
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+async function workshop() {
+  const p = await page()
+  await p.goto(url + '#fingersatz'); await p.waitForSelector('.nt')
+  await p.selectOption('#fs-song', 'menuett'); await p.click('.nt >> nth=8'); await p.pic('fingersatz')
+  const f = await p.textContent('.nt >> nth=8 >> text'); const want = f === '4' ? 3 : 4
+  await p.click(`[data-a=setf][data-f="${want}"]`)
+  ok(await p.textContent('.nt >> nth=8 >> text') === String(want), 'Eigener Finger bleibt stehen, Rest neu berechnet')
+  await p.reload(); await p.selectOption('#fs-song', 'menuett')
+  ok(await p.textContent('.nt >> nth=8 >> text') === String(want), 'Eigener Finger überlebt Neuladen')
+  await p.goto(url + '#lektion-d1'); await p.click('.fing button >> nth=2'); ok(await p.locator('text=Nicht ganz').count() === 1, 'Frage: falsche Antwort'); await p.click('.fing button >> nth=0'); ok(await p.locator('text=Genau.').count() === 1, 'Frage: richtige Antwort'); await p.pic('frage')
+  // Sicherung hin und zurück
+  await p.click('[aria-label=Einstellungen]'); await p.click('text=Kopieren'); const t = await p.inputValue('#se-bk'); await p.evaluate(() => localStorage.clear()); await p.fill('#se-bk', '{"kaputt'); await p.click('text=Einfügen und laden'); ok(/keine vollständige/.test(await p.textContent('#se-msg')), 'Kaputte Sicherung wird abgelehnt')
+  await p.fill('#se-bk', t); await p.click('text=Einfügen und laden'); ok(await p.evaluate(() => /menuett/.test(localStorage['klavier.v1'])), 'Sicherung geladen')
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+// Kleine Testdateien: MIDI mit zwei Spuren wie aus MuseScore, dazu MusicXML mit Fingersatz und Wiederholung
+const vlq = n => { const o = [n & 127]; while (n >>= 7) o.unshift((n & 127) | 128); return o }
+const track = e => { const d = e.flat(); return [77, 84, 114, 107, ...[24, 16, 8, 0].map(s => (d.length >> s) & 255), ...d] }
+const mel = (ps, ch) => ps.flatMap(p => [[...vlq(0), 0x90 | ch, p, 80], [...vlq(455), 0x90 | ch, p, 0], [...vlq(25), 0xb0 | ch, 7, 100]])
+const mid = (...t) => Buffer.from([77, 84, 104, 100, 0, 0, 0, 6, 0, 1, 0, t.length, 480 >> 8, 480 & 255, ...t.flatMap(track)])
+const head = [[0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20], [0, 0xff, 0x58, 4, 3, 2, 24, 8]], eot = [[0, 0xff, 0x2f, 0]]
+const xml = `<?xml version="1.0"?><score-partwise><work><work-title>Probe</work-title></work><part-list><score-part id="P1"><part-name>Klavier</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><sound tempo="90"/>${['C', 'D', 'E', 'F'].map((s, i) => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff>${i === 3 ? '<notations><technical><fingering>1</fingering></technical></notations>' : ''}</note>`).join('')}<backup><duration>4</duration></backup><note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><staff>2</staff></note><barline location="right"><repeat direction="backward"/></barline></measure></part></score-partwise>`
+async function files() {
+  const p = await page()
+  await p.goto(url + '#stuecke')
+  const put = (name, buffer) => p.setInputFiles('#file', { name, mimeType: 'application/octet-stream', buffer })
+  await put('Mein_Walzer.mid', mid([...head, ...mel([72, 74, 76, 77, 79, 81], 0), ...eot], [...mel([48, 52, 55, 48, 52, 55], 0), ...eot]))
+  await p.waitForSelector('#impf'); ok(await p.inputValue('#imp-title') === 'Mein Walzer', 'MIDI gelesen'); ok((await p.locator('#impf select').evaluateAll(s => s.map(x => x.value))).join() === 'R,L', 'Hände richtig zugeordnet'); await p.pic('import')
+  await p.fill('#imp-bpm', '60'); await p.click('text=Fingersatz berechnen'); await p.waitForSelector('.way')
+  ok(/2 Takte, 60 Schläge/.test(await p.textContent('main')), 'Dreivierteltakt und neues Tempo übernommen')
+  await p.click('text=Stück löschen'); await p.click('text=Wirklich löschen?'); await p.waitForSelector('#file', { state: 'attached' }); ok(await p.locator('text=Mein Walzer').count() === 0, 'Stück gelöscht')
+  await put('probe.musicxml', Buffer.from(xml)); await p.waitForSelector('#impf'); await p.click('text=Fingersatz berechnen'); await p.waitForSelector('.way')
+  ok(/2 Takte, 90/.test(await p.textContent('main')), 'MusicXML gelesen, Wiederholung ausgeschrieben')
+  await p.click('text=Fingersatz ansehen'); ok(await p.textContent('.nt >> nth=3 >> text') === '1', 'Gedruckter Fingersatz bleibt erhalten')
+  await p.goto(url + '#stuecke'); await put('ein.mid', mid([...head, ...mel([48, 72, 50, 74, 52, 76, 53, 77], 0), ...eot])); await p.waitForSelector('#impf'); ok(await p.inputValue('#imp-t0') === 'auto', 'Eine Spur: automatische Teilung')
+  await put('quatsch.mid', Buffer.from('hallo')); await p.waitForSelector('#imp .warn'); ok(true, 'Falsche Datei gibt eine Meldung', await p.textContent('#imp'))
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+async function small() {
+  const p = await page({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' }, false)
+  for (const h of ['heute', 'pfad', 'lektion-d1', 'stuecke', 'stueck-ode', 'fingersatz', 'quellen']) { await p.goto(url + '#' + h); const w = await p.evaluate(() => document.documentElement.scrollWidth); ok(w <= 390, `Telefon ${h} passt in die Breite`, w) }
+  await p.pic('dunkel-telefon'); await p.goto(url + '#lektion-d1'); await p.pic('dunkel-lektion'); await p.click('text=Langsam >> nth=0'); await p.click('#pl-play'); await p.waitForTimeout(900)
+  const c = await p.locator('#pl-stage').boundingBox(); await p.pic('telefon-spieler'); ok(c.height > 350, 'Telefon: genug Platz für Fallnoten', Math.round(c.height))
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { flows, workshop, files, small }
+const want = process.argv.slice(2)
+if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
+const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
+const res = await Promise.allSettled(Object.values(all).map(f => limit(f, 80000)))
+res.forEach((r, i) => { if (r.status === 'rejected') ok(false, Object.keys(all)[i], r.reason.message.split('\n').slice(0, 4).join(' ')) })
+await b.close()
+console.log(bad ? `${bad} Fehler` : 'Alles in Ordnung'); process.exit(bad ? 1 : 0)
