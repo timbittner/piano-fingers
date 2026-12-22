@@ -38,6 +38,7 @@ const wait = p => p.evaluate(() => new Promise(res => {
 async function flows() {
   const p = await page()
   ok(await p.locator('.midi.bereit').count() === 1, 'MIDI-Klavier erkannt')
+  ok(/^Version \d\d\.\d\d\.\d{4}, \d\d:\d\d \([0-9a-f]{7}\)$/.test(await p.textContent('.ver')), 'Version steht auf der Startseite', await p.textContent('.ver'))
   await p.pic('heute')
   await p.click('nav >> text=Lernpfad'); await p.pic('pfad')
   await p.click('.keys button >> nth=0'); await p.pic('lektion')

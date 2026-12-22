@@ -92,6 +92,7 @@ label { display: grid; gap: 4px; font-weight: 600; font-size: 15px } input:not([
 .lage { fill-opacity: .28; stroke-width: 1.5 } .lage.R { fill: #6db3e6; stroke: #6db3e6 } .lage.L { fill: #f09d4a; stroke: #f09d4a }
 .nt { cursor: pointer } .nt rect { stroke-width: 1.5 } .nt.R rect { fill: #a3d4f7; stroke: #2b77ad } .nt.L rect { fill: #ffc27a; stroke: #b36a18 } .nt text { font-size: 16px; font-weight: 700; text-anchor: middle; fill: #12292d } .nt.two rect { stroke-dasharray: 4 3 } .nt.sel rect { stroke: var(--felt); stroke-width: 4; stroke-dasharray: none } .nt:focus { outline: none } .nt:focus-visible rect { stroke: var(--felt); stroke-width: 4 }
 .detail { gap: 32px; margin-top: 8px } .detail > div:last-child { padding-top: 32px }
+.ver { font-size: 14px; color: var(--mut) }
 .text article { margin-bottom: 8px } .foot { padding-top: 20px }
 
 dialog { border: 0; border-radius: 18px; background: var(--bg); color: var(--ink); width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 8px 26px 18px } dialog::backdrop { background: #0d2024b0 } dialog form { display: grid; gap: 14px } dialog h2 { margin: 14px 0 0 } dialog p { margin: 0 } .ck { display: flex; gap: 12px; align-items: center; min-height: 44px; font-weight: 500 } .ck input { width: 24px; height: 24px; flex: none; accent-color: var(--act) } input[type=range] { accent-color: var(--act); min-height: 44px } .line { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-weight: 600; font-size: 15px } .line small { font-weight: 500 }
@@ -2439,7 +2440,8 @@ body.playing { overflow: hidden; background: var(--pet) }
     ${l ? `<li><div><b>Neue Lektion</b></div><button class="row" data-a="lesson" data-l="${l.id}"><span><b>${esc(l.title)}</b><small>${l.d?.length || 0} Übungen${l.z ? `, ${l.z.length} ${l.z.length > 1 ? "Fragen" : "Frage"}` : ""}</small></span>${icon("play")}</button></li>` : ""}
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
-    ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>`;
+    ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
+  <footer class="wrap ver">Version 22.12.2026, 12:24 (fab58ef)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();

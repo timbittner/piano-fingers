@@ -81,6 +81,7 @@ label { display: grid; gap: 4px; font-weight: 600; font-size: 15px } input:not([
 .lage { fill-opacity: .28; stroke-width: 1.5 } .lage.R { fill: #6db3e6; stroke: #6db3e6 } .lage.L { fill: #f09d4a; stroke: #f09d4a }
 .nt { cursor: pointer } .nt rect { stroke-width: 1.5 } .nt.R rect { fill: #a3d4f7; stroke: #2b77ad } .nt.L rect { fill: #ffc27a; stroke: #b36a18 } .nt text { font-size: 16px; font-weight: 700; text-anchor: middle; fill: #12292d } .nt.two rect { stroke-dasharray: 4 3 } .nt.sel rect { stroke: var(--felt); stroke-width: 4; stroke-dasharray: none } .nt:focus { outline: none } .nt:focus-visible rect { stroke: var(--felt); stroke-width: 4 }
 .detail { gap: 32px; margin-top: 8px } .detail > div:last-child { padding-top: 32px }
+.ver { font-size: 14px; color: var(--mut) }
 .text article { margin-bottom: 8px } .foot { padding-top: 20px }
 
 dialog { border: 0; border-radius: 18px; background: var(--bg); color: var(--ink); width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 8px 26px 18px } dialog::backdrop { background: #0d2024b0 } dialog form { display: grid; gap: 14px } dialog h2 { margin: 14px 0 0 } dialog p { margin: 0 } .ck { display: flex; gap: 12px; align-items: center; min-height: 44px; font-weight: 500 } .ck input { width: 24px; height: 24px; flex: none; accent-color: var(--act) } input[type=range] { accent-color: var(--act); min-height: 44px } .line { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-weight: 600; font-size: 15px } .line small { font-weight: 500 }
