@@ -116,6 +116,25 @@ async function small() {
   const c = await p.locator('#pl-stage').boundingBox(); await p.pic('telefon-spieler'); ok(c.height > 350, 'Telefon: genug Platz für Fallnoten', Math.round(c.height))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
+// Tagesziel in der Kopfzeile, und die Seite lässt sich nicht seitwärts schieben
+async function header() {
+  const p = await page({ viewport: { width: 744, height: 1133 } }), txt = () => p.textContent('.goal span')
+  const played = async s => { await p.evaluate(s => { const d = new Date(), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; localStorage['klavier.v1'] = JSON.stringify({ set: {}, items: {}, songs: {}, fing: {}, days: { [k]: s } }) }, s); await p.reload() }
+  ok(/^0 \/ 15 min$/.test(await txt()), 'Tagesziel beginnt bei null', await txt())
+  await played(360)
+  for (const h of ['heute', 'pfad', 'stuecke', 'fingersatz']) { await p.goto(url + '#' + h); ok(await txt() === '6 / 15 min', `Tagesziel in der Kopfzeile: ${h}`); ok(await p.evaluate(() => { const n = document.querySelector('.top nav'); return n.scrollWidth <= n.clientWidth }), `Kopfzeile hat Platz: ${h}`) }
+  await p.pic('ziel'); await p.goto(url + '#stueck-ode'); await p.click('.way .now'); await p.waitForSelector('.player'); ok(!await p.locator('.goal').isVisible(), 'Beim Spielen kein Tagesziel'); await p.click('[data-p=exit]')
+  await played(960); ok(await p.locator('.goal.ok').count() === 1, 'Ziel erreicht'); await p.pic('ziel-erreicht')
+  // Echte Wischgesten auf einer absichtlich zu breiten Seite
+  const c = await p.context().newCDPSession(p)
+  const swipe = async (x, y, dx, dy) => { await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); for (let i = 1; i <= 10; i++) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 10, y: y + dy * i / 10 }] }); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(300) }
+  await p.evaluate(() => { document.body.style.overflowX = 'visible'; document.querySelector('main').insertAdjacentHTML('afterbegin', '<div class="scroll" id="tt" style="width:400px;height:100px"><div style="width:1500px;height:100px"></div></div><div style="width:1500px;height:1500px"></div>') })
+  await swipe(500, 700, -300, 0); ok(await p.evaluate(() => scrollX) === 0, 'Seite bleibt beim Wischen zur Seite stehen')
+  await swipe(300, 110, -200, 0); ok(await p.evaluate(() => document.getElementById('tt').scrollLeft) > 50, 'Breite Tabellen scrollen weiter')
+  await swipe(500, 700, 0, -300); ok(await p.evaluate(() => scrollY) > 50, 'Seite scrollt weiter nach unten')
+  await p.evaluate(() => { document.documentElement.classList.add('zoomed') }); await swipe(500, 700, -300, 0); ok(await p.evaluate(() => scrollX) > 50, 'Vergrößert lässt sich die Seite verschieben')
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
 // Finger im Spieler ändern, Ende im Warten-Modus, Knopffarben
 async function fingers() {
   const p = await page()
@@ -184,7 +203,7 @@ async function onward() {
     ok(!p.errs.length, `${n}: keine Skriptfehler`, p.errs.join(' | ')); await p.context().close()
   }
 }
-const all = { flows, workshop, files, small, fingers, onward }
+const all = { flows, workshop, files, small, header, fingers, onward }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
