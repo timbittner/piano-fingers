@@ -42,9 +42,17 @@ function nextCell(s, id) { for (let i = 0; i < s.sections.length; i++) for (cons
 const lessonDone = l => (l.d || []).every((_, i) => passed(`d:${l.id}:${i}`)) && (l.z || []).every((_, i) => passed(`z:${l.id}:${i}`))
 const nextLesson = () => LESSONS.find(l => !lessonDone(l))
 
+// Tagesziel in Minuten, dieselbe Zahl wie im Wochenbild
+const GOAL = 15
+const minutes = (d = new Date()) => Math.round((db().days[day(d)] || 0) / 60)
+function goal() {
+  const m = minutes(), ok = m >= GOAL
+  return `<div class="goal${ok ? ' ok' : ''}" role="img" aria-label="Heute ${m} von ${GOAL} Minuten gespielt${ok ? ', Ziel erreicht' : ''}"><span>${ok ? icon('check') : ''}<b>${m}</b> / ${GOAL} min</span><i><i style="width:${Math.min(100, m / GOAL * 100)}%"></i></i></div>`
+}
+
 function render() {
   const chip = { bereit: midi.names[0], leer: 'Klavier anschließen', fehlt: 'Kein MIDI im Browser', verweigert: 'MIDI nicht erlaubt', rahmen: 'Vorschau ohne MIDI', fragt: 'Verbinde …', aus: 'Klavier verbinden' }[midi.state]
-  app.innerHTML = `<header class="top"><nav aria-label="Bereiche">${[['heute', 'Heute'], ['pfad', 'Lernpfad'], ['stuecke', 'Stücke'], ['fingersatz', 'Fingersatz']].map(([k, n]) => `<a href="#${k}" ${V.tab === k ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
+  app.innerHTML = `<header class="top"><nav aria-label="Bereiche">${[['heute', 'Heute'], ['pfad', 'Lernpfad'], ['stuecke', 'Stücke'], ['fingersatz', 'Fingersatz']].map(([k, n]) => `<a href="#${k}" ${V.tab === k ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</nav>${goal()}
     <button class="midi ${midi.state}" data-a="midi"><i></i>${esc(chip)}</button><button class="ib" data-a="settings" aria-label="Einstellungen">${icon('gear')}</button></header><main>${({ heute, pfad, stuecke, fingersatz }[V.tab] || heute)()}</main>`
 }
 
@@ -68,10 +76,10 @@ function currentSong() {
   return s ? { id, s, n: nextCell(s, id) } : { id: 'ode', s: song('ode'), n: nextCell(song('ode'), 'ode') }
 }
 function heute() {
-  const l = nextLesson(), d = dueList(), c = currentSong(), week = [...Array(7)].map((_, i) => { const x = new Date(); x.setDate(x.getDate() - 6 + i); return [x.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', ''), Math.round((db().days[day(x)] || 0) / 60)] }), max = Math.max(15, ...week.map(x => x[1]))
+  const l = nextLesson(), d = dueList(), c = currentSong(), week = [...Array(7)].map((_, i) => { const x = new Date(); x.setDate(x.getDate() - 6 + i); return [x.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', ''), minutes(x)] }), max = Math.max(GOAL, ...week.map(x => x[1]))
   return `<section class="hero"><div><p class="kick">${l ? esc(l.unit.title) : 'Lernpfad geschafft'}</p><h1>${l ? esc(l.title) : 'Zeit für eigene Stücke'}</h1><p>${l ? esc(l.text[0]) : 'Öffne ein Stück aus MuseScore und geh den Fingersatz selbst durch.'}</p>
     <button class="go big" ${l ? `data-a="lesson" data-l="${l.id}"` : 'data-a="tab" data-t="stuecke"'}>${icon('play')}<span>${l ? 'Lektion öffnen' : 'Zu den Stücken'}</span></button></div>${l ? figure(l.fig, S().names) : ''}</section>
-  <section class="wrap two"><div><h2>Heute üben</h2><p class="mut">Etwa 15 Minuten. Erst auffrischen, dann Neues, dann ein Stück.</p><ol class="plan">
+  <section class="wrap two"><div><h2>Heute üben</h2><p class="mut">Etwa ${GOAL} Minuten. Erst auffrischen, dann Neues, dann ein Stück.</p><ol class="plan">
     <li><div><b>Auffrischen</b>${d.length ? '' : '<p class="mut">Heute ist nichts fällig. Geübtes kommt nach 1, 3, 7, 16 und 35 Tagen wieder.</p>'}</div>${d.map(x => `<button class="row" ${x.a}><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span>${icon('play')}</button>`).join('')}</li>
     ${l ? `<li><div><b>Neue Lektion</b></div><button class="row" data-a="lesson" data-l="${l.id}"><span><b>${esc(l.title)}</b><small>${l.d?.length || 0} Übungen${l.z ? `, ${l.z.length} ${l.z.length > 1 ? 'Fragen' : 'Frage'}` : ''}</small></span>${icon('play')}</button></li>` : ''}
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find(x => x[0] === c.n[1])[1]}` : 'Ganz durchspielen'}</small></span>${icon('play')}</button></li></ol></div>
@@ -296,6 +304,8 @@ const act = {
   bksave: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([backup()], { type: 'application/json' })); a.download = `klavier-${day()}.json`; a.click(); msg('Falls keine Datei erscheint, nimm Kopieren.') },
   bkload: () => { try { restore(document.getElementById('se-bk').value); cache.clear(); render(); msg('Geladen.') } catch (e) { msg(e instanceof SyntaxError ? 'Das ist keine vollständige Sicherung.' : e.message) } },
 }
+// Seitwärts schieben ist gesperrt (style.css), außer jemand hat die Seite absichtlich vergrößert
+window.visualViewport?.addEventListener('resize', () => document.documentElement.classList.toggle('zoomed', visualViewport.scale > 1.1))
 // Neu zeichnen, ohne die Seite oder die Notenrolle zu verschieben
 function keep() { const y = scrollY, x = document.querySelector('.roll')?.scrollLeft; render(); scrollTo(0, y); const r = document.querySelector('.roll'); if (r && x) r.scrollLeft = x }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act[b.dataset.a]?.(b.dataset) })
