@@ -224,7 +224,28 @@ async function redo() {
   for (const [w, h] of [[1180, 820], [1024, 768], [744, 1133], [390, 844]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.pic('von-vorn-' + w); ok(await p.evaluate(() => { const r = document.querySelector('.run').getBoundingClientRect(), h = document.querySelector('.player header'); return r.left >= 0 && r.right <= innerWidth && h.scrollWidth <= h.clientWidth }), `Knöpfe haben Platz: ${w}`) }
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { redo, flows, workshop, files, small, header, fingers, onward }
+// Im Tempo steht dabei, warum ein Ton nicht zählt
+async function why() {
+  const p = await page(); await p.goto(url + '#lektion-v2')
+  // plan: Notennummer -> [Tasten, Versatz in Sekunden]
+  const run = async (plan, pic) => {
+    await p.click('.dr >> nth=0 >> text=Im Tempo'); await p.click('#pl-play')
+    const done = p.evaluate(plan => new Promise(res => {
+      const todo = window.__player.song.notes.flatMap(n => { const [ks, d] = plan[n.i] || [[n.p], 0]; return ks.map(k => [n.s + d, k]) }).sort((a, b) => a[0] - b[0])
+      const f = () => { if (document.querySelector('.result')) return res(); const t = window.__player.state.t; while (todo.length && t >= todo[0][0]) { const k = todo.shift()[1]; key(k); key(k, false) } setTimeout(f, 4) }; f()
+    }), plan)
+    if (pic) { await p.waitForFunction(() => window.__player.state.run.why.size === 2); await p.pic(pic) }
+    await done; const r = await p.textContent('.result'); if (pic) { await p.pic(pic + '-ergebnis'); await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(150); await p.pic(pic + '-telefon'); await p.setViewportSize({ width: 1180, height: 820 }) }
+    await p.click('.result >> text=Fertig'); return r
+  }
+  const late = await run({ 4: [[67], 0.3], 5: [[69], 0.3], 6: [[67], 0.3] }, 'warum')
+  ok(/3 Töne waren richtig, kamen aber zu spät/.test(late) && /Takt 2: G 3\d\d ms zu spät, A 3\d\d ms zu spät, G 3\d\d ms zu spät\./.test(late) && !/Takt [13]:/.test(late), 'Zu spät wird erklärt', late)
+  const mix = await run({ 1: [[62], -0.3], 2: [[65], 0], 4: [[], 0], 5: [[69, 69], 0], 9: [[69, 72], 0] })
+  ok(/Takt 1: D (2|3)\d\d ms zu früh, F statt E\./.test(mix) && /Takt 2: G nicht gespielt, A doppelt\./.test(mix) && /Takt 3: C zu viel\./.test(mix), 'Früh, falsch, ausgelassen, doppelt, zu viel', mix)
+  const clean = await run({}); ok(/^100 %/.test(clean) && !/Takt/.test(clean), 'Ohne Fehler keine Fehlerliste', clean)
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { why, redo, flows, workshop, files, small, header, fingers, onward }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

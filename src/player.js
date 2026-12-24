@@ -6,8 +6,9 @@ import { icon, esc } from './ui.js'
 
 export const COL = {
   stage: '#21474e', lane: '#1c3e45', line: '#36626a', text: '#dcebea', felt: '#b5343f',
-  R: '#a3d4f7', Rb: '#6db3e6', L: '#ffc27a', Lb: '#f09d4a', ink: '#12292d', wrong: '#ff7b74', white: '#fbfaf6', black: '#2a2d30',
+  R: '#a3d4f7', Rb: '#6db3e6', L: '#ffc27a', Lb: '#f09d4a', ink: '#12292d', wrong: '#ff7b74', off: '#ffe45c', white: '#fbfaf6', black: '#2a2d30',
 }
+const WIN = 0.22 // so viele Sekunden darf ein Ton im Tempo neben dem Puls liegen
 const WHITE = [0, 2, 4, 5, 7, 9, 11]
 const whites = p => Math.floor(p / 12) * 7 + WHITE.filter(q => q <= p % 12).length - 1
 
@@ -38,7 +39,7 @@ export function openPlayer(root, song, o) {
     a: o.a ?? 0, b: o.b ?? song.end, aid: o.aid || S.aid, play: false, repeat: false,
   }
   let t = st.a - 0.8, tv = t, W = 0, H = 0, G = null, kh = 0, dead = false, raf = 0, last = 0
-  let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], handPos = {}, need = new Set(), used = 0
+  let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], tags = [], handPos = {}, need = new Set(), used = 0
   const down = new Map(), pointers = new Map()
   let follow = null // [Beschriftung, Funktion] für den Knopf nach geschaffter Übung
   let tap = 0 // letzter Druck auf die Start-Taste am Klavier
@@ -96,9 +97,9 @@ export function openPlayer(root, song, o) {
     // Warten endet erst, wenn der letzte Ton ausgeklungen ist. In der Schleife zählt das Abschnittsende.
     const out = Math.max(st.a, ...song.notes.filter(inLoop).map(n => n.e))
     tail = st.repeat ? Math.min(out, st.b) : out + 0.3
-    run = { hit: new Map(), extra: [], miss: new Set(), t0: 0 }
+    run = { hit: new Map(), extra: [], miss: new Set(), why: new Map(), t0: 0 }
     for (const g of groups) g.at = 0
-    flash = []; down.clear()
+    flash = []; tags = []; down.clear()
     refreshNeed()
   }
   function refreshNeed() { need = new Set(st.mode === 'warten' && groups[gi] ? groups[gi].notes.filter(n => !groups[gi].got.has(n.p)).map(n => n.p) : []) }
@@ -162,9 +163,46 @@ export function openPlayer(root, song, o) {
       return
     }
     let best = null
-    const win = 0.22 * st.rate
+    const win = WIN * st.rate
     for (const g of groups) { if (g.s > t + win) break; if (g.s < t - win) continue; for (const n of g.notes) if (n.p === p && !run.hit.has(n.i) && (!best || Math.abs(n.s - t) < Math.abs(best.s - t))) best = n }
-    if (best) { run.hit.set(best.i, (t - best.s) / st.rate); run.miss.delete(best.i); flash.push({ p, ok: true, at: performance.now() }) } else if (t > st.a - 0.3) { run.extra.push({ p, t }); flash.push({ p, ok: false, at: performance.now() }) }
+    if (best) { run.hit.set(best.i, (t - best.s) / st.rate); run.miss.delete(best.i); run.why.delete(best.i); flash.push({ p, ok: true, at: performance.now() }) } else if (t > st.a - 0.3) {
+      const [k, d] = blame(p), at = performance.now()
+      run.extra.push({ p, t, k }); flash.push({ p, ok: false, off: k === 'off', at })
+      tags.push({ p, at, off: k === 'off', l: k === 'off' ? offBy(d) : k === 'twice' ? 'doppelt' : 'falsche Taste' })
+    }
+  }
+  /** Warum zählt dieser Anschlag nicht? Richtige Taste zur falschen Zeit, doppelt oder falsche Taste. */
+  function blame(p) {
+    let near = null
+    for (const g of groups) for (const n of g.notes) {
+      if (n.p !== p) continue
+      const d = (t - n.s) / st.rate
+      if (run.hit.has(n.i)) { if (Math.abs(d) <= WIN) return ['twice'] } else if (!run.why.has(n.i) && Math.abs(d) < 0.6 && (!near || Math.abs(d) < Math.abs(near.d))) near = { i: n.i, d }
+    }
+    if (!near) return ['wrong']
+    run.why.set(near.i, near.d)
+    return ['off', near.d]
+  }
+  const offBy = d => `${Math.round(Math.abs(d) * 1000)} ms zu ${d > 0 ? 'spät' : 'früh'}`
+  /** Alle Fehler eines Durchlaufs im Tempo als Sätze: erst die Ursache, dann Takt für Takt. */
+  function reasons() {
+    const list = [], name = p => noteName(p, S.names), left = run.extra.filter(e => e.k === 'wrong')
+    for (const i of [...run.miss].sort((a, b) => a - b)) {
+      const n = song.notes[i], d = run.why.get(i)
+      if (d != null) { list.push([n.s, `${name(n.p)} ${offBy(d)}`]); continue }
+      const k = left.reduce((b, e, j) => Math.abs(e.t - n.s) < 0.4 * st.rate && (b < 0 || Math.abs(e.t - n.s) < Math.abs(left[b].t - n.s)) ? j : b, -1)
+      list.push([n.s, k < 0 ? `${name(n.p)} nicht gespielt` : `${name(left.splice(k, 1)[0].p)} statt ${name(n.p)}`])
+    }
+    for (const e of left) list.push([e.t, `${name(e.p)} zu viel`])
+    for (const e of run.extra) if (e.k === 'twice') list.push([e.t, `${name(e.p)} doppelt`])
+    const out = [], ds = [...run.why].filter(([i]) => run.miss.has(i)).map(x => x[1])
+    for (const [w, a] of [['spät', ds.filter(d => d > 0)], ['früh', ds.filter(d => d < 0)]]) if (a.length) out.push(`${a.length === 1 ? 'Ein Ton war richtig, kam aber' : a.length + ' Töne waren richtig, kamen aber'} zu ${w}. Erlaubt sind ${WIN * 1000} ms neben dem Puls.`)
+    const bars = new Map()
+    for (const [s, l] of list.sort((a, b) => a[0] - b[0])) { const b = barAt(song, Math.max(st.a, s)); bars.set(b, [...(bars.get(b) || []), l]) }
+    const top = [...bars].sort((a, b) => b[1].length - a[1].length).slice(0, 3).sort((a, b) => a[0] - b[0])
+    for (const [b, l] of top) out.push(`Takt ${barNo(song, b)}: ${l.slice(0, 4).join(', ')}${l.length > 4 ? ` und ${l.length - 4} weitere` : ''}.`)
+    if (bars.size > 3) out.push(`Dazu Fehler in ${bars.size - 3} weiteren ${bars.size === 4 ? 'Takt' : 'Takten'}.`)
+    return out
   }
   const release = p => down.delete(p)
 
@@ -194,7 +232,8 @@ export function openPlayer(root, song, o) {
     const say = []
     if (lag > (st.mode === 'warten' ? 0.35 : 0.05)) say.push(`An den Lagenwechseln kommst du im Schnitt ${Math.round(lag * 1000)} ms später als sonst. Übe dort den Griff, nicht das ganze Stück.`)
     if (Math.abs(off) > 0.05) say.push(off > 0 ? `Du bist insgesamt etwa ${Math.round(off * 1000)} ms hinter dem Puls.` : `Du bist insgesamt etwa ${Math.round(-off * 1000)} ms zu früh.`)
-    if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song, +worst[0])}.`)
+    if (st.mode === 'tempo') say.push(...reasons())
+    else if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song, +worst[0])}.`)
     if (!say.length && acc >= 0.95) say.push(st.mode === 'warten' ? 'Sauber. Jetzt im Tempo.' : st.rate < 1 ? 'Sauber. Du kannst schneller werden.' : 'Sauber gespielt.')
     // Der erste Knopf ist der empfohlene Schritt
     follow = go
@@ -395,7 +434,7 @@ export function openPlayer(root, song, o) {
       cx.fillStyle = COL[n.h + (k.b ? 'b' : '')]
       rr(cx, x, y1 - h, w, h, 7); cx.fill()
       if (run?.hit.has(n.i) && st.mode === 'tempo') { cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke() }
-      if (run?.miss.has(n.i)) { cx.lineWidth = 3; cx.strokeStyle = COL.wrong; cx.stroke() }
+      if (run?.miss.has(n.i)) { cx.lineWidth = 3; cx.strokeStyle = run.why.has(n.i) ? COL.off : COL.wrong; cx.stroke() }
       if (held) { cx.globalAlpha = 1; cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke() }
       if (held || act && y(n.s) < top + 30 && (st.aid === 'voll' || (st.aid === 'lage' && n.head))) {
         const r = Math.min(w * 0.5, 15), cy = Math.max(y1 - r - 2, y1 - h / 2 - 2)
@@ -417,6 +456,14 @@ export function openPlayer(root, song, o) {
       cx.fillStyle = COL[c.h]; cx.fillText(c.l, x + w / 2, yy + 1)
     }
     keyboard(top, now)
+    // Warum ein Anschlag nicht zählt, steht kurz über der Taste
+    tags = tags.filter(g => now - g.at < 1100)
+    cx.font = '700 14px Figtree, sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'
+    tags.forEach((g, i) => {
+      const k = G.keys[g.p], w = cx.measureText(g.l).width + 20, x = Math.max(4, Math.min(W - w - 4, (k?.c ?? W / 2) - w / 2)), yy = top - 22 - (tags.length - 1 - i) * 30
+      cx.fillStyle = g.off ? COL.off : COL.wrong; rr(cx, x, yy - 13, w, 26, 13); cx.fill()
+      cx.fillStyle = COL.ink; cx.fillText(g.l, x + w / 2, yy + 1)
+    })
     if (S.staff) staff()
   }
 
@@ -431,7 +478,7 @@ export function openPlayer(root, song, o) {
       rr(cx, k.x + (k.b ? 0 : 0.75), top + 4 - 6, k.w - (k.b ? 0 : 1.5), h - (k.b ? 0 : 5) + 6, 5); cx.fill()
       if (l) { cx.globalAlpha = l.a; cx.fillStyle = COL[l.h + (k.b ? 'b' : '')]; cx.fill(); cx.globalAlpha = 1 }
       if (d) { cx.globalAlpha = 0.35; cx.fillStyle = '#4f7f86'; cx.fill(); cx.globalAlpha = 1 }
-      if (f && !f.ok) { cx.fillStyle = COL.wrong; cx.fill() }
+      if (f && !f.ok) { cx.fillStyle = f.off ? COL.off : COL.wrong; cx.fill() }
       if (f?.ok) { cx.lineWidth = 4; cx.strokeStyle = '#fff'; cx.stroke() }
     }
     cx.fillStyle = '#14282c'; cx.fillRect(0, top, W, kh)

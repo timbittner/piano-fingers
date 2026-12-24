@@ -1533,9 +1533,11 @@ body.playing { overflow: hidden; background: var(--pet) }
     Lb: "#f09d4a",
     ink: "#12292d",
     wrong: "#ff7b74",
+    off: "#ffe45c",
     white: "#fbfaf6",
     black: "#2a2d30"
   };
+  var WIN = 0.22;
   var WHITE = [0, 2, 4, 5, 7, 9, 11];
   var whites = (p) => Math.floor(p / 12) * 7 + WHITE.filter((q) => q <= p % 12).length - 1;
   function geometry(lo, hi, W) {
@@ -1575,7 +1577,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       repeat: false
     };
     let t = st.a - 0.8, tv = t, W = 0, H = 0, G = null, kh = 0, dead = false, raf = 0, last = 0;
-    let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], handPos = {}, need = /* @__PURE__ */ new Set(), used = 0;
+    let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], tags = [], handPos = {}, need = /* @__PURE__ */ new Set(), used = 0;
     const down = /* @__PURE__ */ new Map(), pointers = /* @__PURE__ */ new Map();
     let follow = null;
     let tap = 0;
@@ -1643,9 +1645,10 @@ body.playing { overflow: hidden; background: var(--pet) }
       t = st.mode === "tempo" ? st.a - lead * song2.beat - 0.15 * st.rate : st.a - 0.5;
       const out = Math.max(st.a, ...song2.notes.filter(inLoop).map((n) => n.e));
       tail = st.repeat ? Math.min(out, st.b) : out + 0.3;
-      run = { hit: /* @__PURE__ */ new Map(), extra: [], miss: /* @__PURE__ */ new Set(), t0: 0 };
+      run = { hit: /* @__PURE__ */ new Map(), extra: [], miss: /* @__PURE__ */ new Set(), why: /* @__PURE__ */ new Map(), t0: 0 };
       for (const g of groups) g.at = 0;
       flash = [];
+      tags = [];
       down.clear();
       refreshNeed();
     }
@@ -1742,7 +1745,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         return;
       }
       let best = null;
-      const win = 0.22 * st.rate;
+      const win = WIN * st.rate;
       for (const g of groups) {
         if (g.s > t + win) break;
         if (g.s < t - win) continue;
@@ -1751,11 +1754,53 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (best) {
         run.hit.set(best.i, (t - best.s) / st.rate);
         run.miss.delete(best.i);
+        run.why.delete(best.i);
         flash.push({ p, ok: true, at: performance.now() });
       } else if (t > st.a - 0.3) {
-        run.extra.push({ p, t });
-        flash.push({ p, ok: false, at: performance.now() });
+        const [k, d] = blame(p), at = performance.now();
+        run.extra.push({ p, t, k });
+        flash.push({ p, ok: false, off: k === "off", at });
+        tags.push({ p, at, off: k === "off", l: k === "off" ? offBy(d) : k === "twice" ? "doppelt" : "falsche Taste" });
       }
+    }
+    function blame(p) {
+      let near = null;
+      for (const g of groups) for (const n of g.notes) {
+        if (n.p !== p) continue;
+        const d = (t - n.s) / st.rate;
+        if (run.hit.has(n.i)) {
+          if (Math.abs(d) <= WIN) return ["twice"];
+        } else if (!run.why.has(n.i) && Math.abs(d) < 0.6 && (!near || Math.abs(d) < Math.abs(near.d))) near = { i: n.i, d };
+      }
+      if (!near) return ["wrong"];
+      run.why.set(near.i, near.d);
+      return ["off", near.d];
+    }
+    const offBy = (d) => `${Math.round(Math.abs(d) * 1e3)} ms zu ${d > 0 ? "spät" : "früh"}`;
+    function reasons() {
+      const list = [], name = (p) => noteName(p, S2.names), left = run.extra.filter((e) => e.k === "wrong");
+      for (const i of [...run.miss].sort((a, b) => a - b)) {
+        const n = song2.notes[i], d = run.why.get(i);
+        if (d != null) {
+          list.push([n.s, `${name(n.p)} ${offBy(d)}`]);
+          continue;
+        }
+        const k = left.reduce((b, e, j) => Math.abs(e.t - n.s) < 0.4 * st.rate && (b < 0 || Math.abs(e.t - n.s) < Math.abs(left[b].t - n.s)) ? j : b, -1);
+        list.push([n.s, k < 0 ? `${name(n.p)} nicht gespielt` : `${name(left.splice(k, 1)[0].p)} statt ${name(n.p)}`]);
+      }
+      for (const e of left) list.push([e.t, `${name(e.p)} zu viel`]);
+      for (const e of run.extra) if (e.k === "twice") list.push([e.t, `${name(e.p)} doppelt`]);
+      const out = [], ds = [...run.why].filter(([i]) => run.miss.has(i)).map((x) => x[1]);
+      for (const [w, a] of [["spät", ds.filter((d) => d > 0)], ["früh", ds.filter((d) => d < 0)]]) if (a.length) out.push(`${a.length === 1 ? "Ein Ton war richtig, kam aber" : a.length + " Töne waren richtig, kamen aber"} zu ${w}. Erlaubt sind ${WIN * 1e3} ms neben dem Puls.`);
+      const bars = /* @__PURE__ */ new Map();
+      for (const [s, l] of list.sort((a, b) => a[0] - b[0])) {
+        const b = barAt(song2, Math.max(st.a, s));
+        bars.set(b, [...bars.get(b) || [], l]);
+      }
+      const top = [...bars].sort((a, b) => b[1].length - a[1].length).slice(0, 3).sort((a, b) => a[0] - b[0]);
+      for (const [b, l] of top) out.push(`Takt ${barNo(song2, b)}: ${l.slice(0, 4).join(", ")}${l.length > 4 ? ` und ${l.length - 4} weitere` : ""}.`);
+      if (bars.size > 3) out.push(`Dazu Fehler in ${bars.size - 3} weiteren ${bars.size === 4 ? "Takt" : "Takten"}.`);
+      return out;
     }
     const release = (p) => down.delete(p);
     function finish() {
@@ -1809,7 +1854,8 @@ body.playing { overflow: hidden; background: var(--pet) }
       const say = [];
       if (lag > (st.mode === "warten" ? 0.35 : 0.05)) say.push(`An den Lagenwechseln kommst du im Schnitt ${Math.round(lag * 1e3)} ms später als sonst. Übe dort den Griff, nicht das ganze Stück.`);
       if (Math.abs(off) > 0.05) say.push(off > 0 ? `Du bist insgesamt etwa ${Math.round(off * 1e3)} ms hinter dem Puls.` : `Du bist insgesamt etwa ${Math.round(-off * 1e3)} ms zu früh.`);
-      if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song2, +worst[0])}.`);
+      if (st.mode === "tempo") say.push(...reasons());
+      else if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song2, +worst[0])}.`);
       if (!say.length && acc >= 0.95) say.push(st.mode === "warten" ? "Sauber. Jetzt im Tempo." : st.rate < 1 ? "Sauber. Du kannst schneller werden." : "Sauber gespielt.");
       follow = go2;
       const acts = [go2 && ["next", go2[0]], ok && !go2 && ["exit", "Fertig"], next && ["tempo", "Jetzt im Tempo"], worst && ["spot", "Stelle üben"], ["again", "Nochmal"], (go2 || !ok) && ["exit", "Fertig"]].filter(Boolean);
@@ -2175,7 +2221,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         }
         if (run?.miss.has(n.i)) {
           cx.lineWidth = 3;
-          cx.strokeStyle = COL.wrong;
+          cx.strokeStyle = run.why.has(n.i) ? COL.off : COL.wrong;
           cx.stroke();
         }
         if (held) {
@@ -2209,6 +2255,18 @@ body.playing { overflow: hidden; background: var(--pet) }
         cx.fillText(c.l, x + w / 2, yy + 1);
       }
       keyboard(top, now);
+      tags = tags.filter((g) => now - g.at < 1100);
+      cx.font = "700 14px Figtree, sans-serif";
+      cx.textAlign = "center";
+      cx.textBaseline = "middle";
+      tags.forEach((g, i) => {
+        const k = G.keys[g.p], w = cx.measureText(g.l).width + 20, x = Math.max(4, Math.min(W - w - 4, (k?.c ?? W / 2) - w / 2)), yy = top - 22 - (tags.length - 1 - i) * 30;
+        cx.fillStyle = g.off ? COL.off : COL.wrong;
+        rr(cx, x, yy - 13, w, 26, 13);
+        cx.fill();
+        cx.fillStyle = COL.ink;
+        cx.fillText(g.l, x + w / 2, yy + 1);
+      });
       if (S2.staff) staff();
     }
     function keyboard(top, now) {
@@ -2240,7 +2298,7 @@ body.playing { overflow: hidden; background: var(--pet) }
           cx.globalAlpha = 1;
         }
         if (f && !f.ok) {
-          cx.fillStyle = COL.wrong;
+          cx.fillStyle = f.off ? COL.off : COL.wrong;
           cx.fill();
         }
         if (f?.ok) {
@@ -2538,7 +2596,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 24.12.2026, 09:02 (c6bff0e)</footer>`;
+  <footer class="wrap ver">Version 24.12.2026, 09:23 (ba8f821)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();
