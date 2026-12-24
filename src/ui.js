@@ -6,6 +6,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 const P = {
   back: '<path d="M15 5l-7 7 7 7"/>', play: '<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="3.5"/>',
   plus: '<path d="M12 6v12M6 12h12"/>', minus: '<path d="M6 12h12"/>', loop: '<path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1"/>',
+  redo: '<path d="M4.5 4.5v5h5M5 9.5a8 8 0 1 1-1 4"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="3"/>', lock: '<path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor"/>', gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.3"/><circle cx="9" cy="17" r="2.3"/>', file: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
 }
 export const icon = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`

@@ -6,7 +6,7 @@ Klavierlehrer im Browser: Fallnoten mit sichtbarer Hand, Lernpfad für Lagenwech
 
 - **iPad:** <https://timbittner.github.io/piano-fingers/> im Browser [MIDIWeb](https://midiweb.app/) öffnen. Safari kann kein Web-MIDI.
 - **Laptop:** dieselbe Adresse oder `docs/index.html` in Chrome oder Edge öffnen und MIDI erlauben.
-- **Ohne Klavier:** Tasten antippen oder die Buchstabenreihe A bis Ö spielen. Leertaste startet und pausiert.
+- **Ohne Klavier:** Tasten antippen oder die Buchstabenreihe A bis Ö spielen. Leertaste startet und pausiert, R beginnt von vorn.
 
 ## Entwickeln
 

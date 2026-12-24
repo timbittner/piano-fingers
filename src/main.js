@@ -219,7 +219,7 @@ function settings() {
   <label>Lautstärke<input type="range" id="se-vol" min="0" max="1" step="0.05" value="${s.vol}"></label>
   <label>Tonnamen${sel('se-names', s.names, [['de', 'Deutsch: H und B'], ['en', 'International: B und B♭']])}</label>
   <label>Handgröße${sel('se-size', s.size, [['S', 'Klein, Oktave knapp'], ['M', 'Mittel'], ['L', 'Groß, None bequem']])}</label>
-  <div class="line"><span>Klaviertaste als Start und Pause<small>${s.remote ? `Gerade: ${noteName(s.remote, s.names)}${Math.floor(s.remote / 12) - 1}` : 'Praktisch: die tiefste Taste, dann musst du nicht zum iPad greifen.'}</small></span><button class="tb" type="button" data-a="learn">${V.learn ? 'Taste drücken …' : s.remote ? 'Ausschalten' : 'Festlegen'}</button></div>
+  <div class="line"><span>Klaviertaste als Start und Pause<small>${s.remote ? `Gerade: ${noteName(s.remote, s.names)}${Math.floor(s.remote / 12) - 1}. Zweimal schnell drücken: von vorn.` : 'Praktisch: die tiefste Taste, dann musst du nicht zum iPad greifen.'}</small></span><button class="tb" type="button" data-a="learn">${V.learn ? 'Taste drücken …' : s.remote ? 'Ausschalten' : 'Festlegen'}</button></div>
   <h2>Sicherung</h2><p class="mut">Fortschritt und Stücke liegen nur in diesem Browser. So bringst du sie vom iPad auf den Laptop.</p>
   <div class="acts"><button class="tb" type="button" data-a="bkcopy">Kopieren</button><button class="tb" type="button" data-a="bksave">Als Datei</button><button class="tb" type="button" data-a="bkload">Einfügen und laden</button></div><textarea id="se-bk" rows="3" placeholder="Sicherung hier einfügen" aria-label="Sicherung"></textarea><p id="se-msg" aria-live="polite"></p>
   <div class="acts"><button class="go" value="ok">Schließen</button></div></form>`

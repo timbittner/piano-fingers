@@ -41,6 +41,7 @@ export function openPlayer(root, song, o) {
   let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], handPos = {}, need = new Set(), used = 0
   const down = new Map(), pointers = new Map()
   let follow = null // [Beschriftung, Funktion] für den Knopf nach geschaffter Übung
+  let tap = 0 // letzter Druck auf die Start-Taste am Klavier
   let pick = null // offene Fingerwahl: { i, f, x, y, id, drag }
 
   root.innerHTML = `<section class="player" aria-label="Spieler">
@@ -52,7 +53,7 @@ export function openPlayer(root, song, o) {
       <div class="tempo"><button class="ib" data-rate="-1" aria-label="Langsamer">${icon('minus')}</button><output id="pl-rate"></output><button class="ib" data-rate="1" aria-label="Schneller">${icon('plus')}</button></div>
       <button class="tb" data-p="aid" id="pl-aid"></button>
       <button class="tb" data-p="staff" id="pl-staff">Noten</button>
-      <button class="go" data-p="play" id="pl-play"></button>
+      <div class="run"><button class="ib" data-p="redo" id="pl-redo" aria-label="Von vorn" title="Von vorn (R)">${icon('redo')}</button><button class="go" data-p="play" id="pl-play"></button></div>
     </header>
     <nav class="secs" aria-label="Abschnitte" id="pl-secs"></nav>
     <canvas id="pl-notes" height="0"></canvas>
@@ -105,10 +106,11 @@ export function openPlayer(root, song, o) {
     if (st.play) return
     audio(); $('pl-res').innerHTML = ''
     if (!run || run.done) reset()
-    st.play = true; last = 0; ui()
+    st.play = run.on = true; last = 0; ui()
   }
   function pause() { st.play = false; ui() }
   function again() { run = null; pause(); reset(); tv = t; start() }
+  function redo() { if (run?.on) again() } // auch mitten im Durchlauf, der angefangene zählt nicht
 
   function step(dt) {
     used += dt
@@ -137,7 +139,13 @@ export function openPlayer(root, song, o) {
     if (dead) return
     closePick()
     down.set(p, performance.now())
-    if (S.remote && p === S.remote) { down.delete(p); if (st.play) pause(); else { if (run?.done) again(); else start() } return }
+    if (S.remote && p === S.remote) {
+      // Einmal drücken: Start und Pause. Zweimal schnell: von vorn.
+      const now = performance.now(), twice = now - tap < 400
+      down.delete(p); tap = twice ? 0 : now
+      if (twice) redo(); else if (st.play) pause(); else if (run?.done) again(); else start()
+      return
+    }
     if (!st.play || st.mode === 'hoeren') return
     if (st.mode === 'warten') {
       const g = groups[gi]
@@ -207,6 +215,7 @@ export function openPlayer(root, song, o) {
     $('pl-aid').textContent = 'Hilfe: ' + { voll: 'Hand', lage: 'Lagen', aus: 'aus' }[st.aid]
     $('pl-staff').setAttribute('aria-pressed', !!S.staff)
     $('pl-play').innerHTML = st.play ? icon('pause') + '<span>Pause</span>' : icon('play') + '<span>Start</span>'
+    $('pl-redo').style.visibility = run?.on ? '' : 'hidden' // Platz bleibt frei, damit nichts springt
     const barsOf = `Takt ${barNo(song, barAt(song, st.a))} bis ${barNo(song, barAt(song, st.b - 0.05))}`
     $('pl-sub').textContent = song.bars.length > 1 ? barsOf : song.by || ''
     $('pl-secs').innerHTML = song.sections.length < 2 ? '' : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song.end - 0.01}">Ganz</button>` + song.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barNo(song, s.from)}${s.to > s.from ? '–' + barNo(song, s.to) : ''}</button>`).join('') + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon('loop')} Schleife</button>`
@@ -226,6 +235,7 @@ export function openPlayer(root, song, o) {
     if (d.sec) { if (d.sec === 'all') setLoop(0, song.end); else { const s = song.sections[d.sec]; setLoop(s.a, s.b) } }
     if (d.p === 'play') { if (st.play) pause(); else if (run?.done) again(); else start() }
     if (d.p === 'again') again()
+    if (d.p === 'redo') redo()
     if (d.p === 'tempo') { st.mode = 'tempo'; st.rate = 1; setLoop(st.a, st.b); start() }
     if (d.p === 'exit') { close(); o.onExit?.() }
     if (d.p === 'next') { close(); o.onExit?.(); follow[1]() }
@@ -244,6 +254,7 @@ export function openPlayer(root, song, o) {
     if (e.type === 'keydown') {
       if (e.repeat) return
       if (e.code === 'Space') { e.preventDefault(); if (st.play) pause(); else if (run?.done) again(); else start(); return }
+      if (e.key.toLowerCase() === 'r') { redo(); return }
       if (e.key === 'Escape' && pick) { closePick(); return }
       if (e.key === 'Escape') { close(); o.onExit?.(); return }
     }
