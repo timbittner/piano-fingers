@@ -108,7 +108,7 @@ body.playing { overflow: hidden; background: var(--pet) }
 .player header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #17363c }
 .ttl { flex: 1 1 60px; line-height: 1.2 } .ttl b, .ttl span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .ttl span { font-size: 14px; color: var(--mut) }
 .player .seg button { padding: 0 11px; font-size: 15px; color: #eef5f4 } .player .seg [aria-pressed=true] { color: #12292d } .player .tb { padding: 0 13px; font-size: 15px; white-space: nowrap } .player .tb[aria-pressed=true] { background: #f7f8f6; color: #12292d } .one { padding: 9px 12px; font-weight: 600; font-size: 15px; white-space: nowrap }
-.tempo { display: flex; align-items: center } .tempo output { min-width: 56px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums } .player header .go { min-width: 108px; background: var(--felt); color: #fff }
+.tempo, .run { display: flex; align-items: center } .run { gap: 4px } .tempo output { min-width: 56px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums } .player header .go { min-width: 108px; background: var(--felt); color: #fff }
 .secs { display: flex; gap: 4px; padding: 6px 12px; background: #1c3e45; overflow-x: auto } .secs:empty { display: none } .secs button { border: 0; border-radius: 8px; background: #2f5d65; color: #eef5f4; min-height: 44px; min-width: 46px; padding: 0 10px; font-size: 14px; font-weight: 600; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px } .secs [aria-pressed=true] { background: #f7f8f6; color: #12292d }
 .stage { flex: 1; position: relative; min-height: 0 } .stage canvas { position: absolute; inset: 0; touch-action: none } #pl-notes { width: 100%; flex: none }
 .hint { position: absolute; left: 0; right: 0; top: 14px; margin: 0 auto; text-align: center; font-weight: 600; pointer-events: none; width: fit-content; max-width: calc(100% - 24px); padding: 6px 16px; border-radius: 16px; background: #17363ce6 } .hint:empty { display: none }
@@ -1479,6 +1479,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     plus: '<path d="M12 6v12M6 12h12"/>',
     minus: '<path d="M6 12h12"/>',
     loop: '<path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1"/>',
+    redo: '<path d="M4.5 4.5v5h5M5 9.5a8 8 0 1 1-1 4"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="3"/>',
     lock: '<path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor"/>',
     gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.3"/><circle cx="9" cy="17" r="2.3"/>',
@@ -1577,6 +1578,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], handPos = {}, need = /* @__PURE__ */ new Set(), used = 0;
     const down = /* @__PURE__ */ new Map(), pointers = /* @__PURE__ */ new Map();
     let follow = null;
+    let tap = 0;
     let pick = null;
     root.innerHTML = `<section class="player" aria-label="Spieler">
     <header>
@@ -1587,7 +1589,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       <div class="tempo"><button class="ib" data-rate="-1" aria-label="Langsamer">${icon("minus")}</button><output id="pl-rate"></output><button class="ib" data-rate="1" aria-label="Schneller">${icon("plus")}</button></div>
       <button class="tb" data-p="aid" id="pl-aid"></button>
       <button class="tb" data-p="staff" id="pl-staff">Noten</button>
-      <button class="go" data-p="play" id="pl-play"></button>
+      <div class="run"><button class="ib" data-p="redo" id="pl-redo" aria-label="Von vorn" title="Von vorn (R)">${icon("redo")}</button><button class="go" data-p="play" id="pl-play"></button></div>
     </header>
     <nav class="secs" aria-label="Abschnitte" id="pl-secs"></nav>
     <canvas id="pl-notes" height="0"></canvas>
@@ -1655,7 +1657,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       audio();
       $("pl-res").innerHTML = "";
       if (!run || run.done) reset();
-      st.play = true;
+      st.play = run.on = true;
       last = 0;
       ui();
     }
@@ -1669,6 +1671,9 @@ body.playing { overflow: hidden; background: var(--pet) }
       reset();
       tv = t;
       start();
+    }
+    function redo() {
+      if (run?.on) again();
     }
     function step(dt) {
       used += dt;
@@ -1706,12 +1711,13 @@ body.playing { overflow: hidden; background: var(--pet) }
       closePick();
       down.set(p, performance.now());
       if (S2.remote && p === S2.remote) {
+        const now = performance.now(), twice = now - tap < 400;
         down.delete(p);
-        if (st.play) pause();
-        else {
-          if (run?.done) again();
-          else start();
-        }
+        tap = twice ? 0 : now;
+        if (twice) redo();
+        else if (st.play) pause();
+        else if (run?.done) again();
+        else start();
         return;
       }
       if (!st.play || st.mode === "hoeren") return;
@@ -1827,6 +1833,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       $("pl-aid").textContent = "Hilfe: " + { voll: "Hand", lage: "Lagen", aus: "aus" }[st.aid];
       $("pl-staff").setAttribute("aria-pressed", !!S2.staff);
       $("pl-play").innerHTML = st.play ? icon("pause") + "<span>Pause</span>" : icon("play") + "<span>Start</span>";
+      $("pl-redo").style.visibility = run?.on ? "" : "hidden";
       const barsOf = `Takt ${barNo(song2, barAt(song2, st.a))} bis ${barNo(song2, barAt(song2, st.b - 0.05))}`;
       $("pl-sub").textContent = song2.bars.length > 1 ? barsOf : song2.by || "";
       $("pl-secs").innerHTML = song2.sections.length < 2 ? "" : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song2.end - 0.01}">Ganz</button>` + song2.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barNo(song2, s.from)}${s.to > s.from ? "–" + barNo(song2, s.to) : ""}</button>`).join("") + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon("loop")} Schleife</button>`;
@@ -1883,6 +1890,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         else start();
       }
       if (d.p === "again") again();
+      if (d.p === "redo") redo();
       if (d.p === "tempo") {
         st.mode = "tempo";
         st.rate = 1;
@@ -1934,6 +1942,10 @@ body.playing { overflow: hidden; background: var(--pet) }
           if (st.play) pause();
           else if (run?.done) again();
           else start();
+          return;
+        }
+        if (e.key.toLowerCase() === "r") {
+          redo();
           return;
         }
         if (e.key === "Escape" && pick) {
@@ -2526,7 +2538,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 23.12.2026, 11:26 (e483805)</footer>`;
+  <footer class="wrap ver">Version 24.12.2026, 09:02 (c6bff0e)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();
@@ -2704,7 +2716,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   <label>Lautstärke<input type="range" id="se-vol" min="0" max="1" step="0.05" value="${s.vol}"></label>
   <label>Tonnamen${sel("se-names", s.names, [["de", "Deutsch: H und B"], ["en", "International: B und B♭"]])}</label>
   <label>Handgröße${sel("se-size", s.size, [["S", "Klein, Oktave knapp"], ["M", "Mittel"], ["L", "Groß, None bequem"]])}</label>
-  <div class="line"><span>Klaviertaste als Start und Pause<small>${s.remote ? `Gerade: ${noteName(s.remote, s.names)}${Math.floor(s.remote / 12) - 1}` : "Praktisch: die tiefste Taste, dann musst du nicht zum iPad greifen."}</small></span><button class="tb" type="button" data-a="learn">${V.learn ? "Taste drücken …" : s.remote ? "Ausschalten" : "Festlegen"}</button></div>
+  <div class="line"><span>Klaviertaste als Start und Pause<small>${s.remote ? `Gerade: ${noteName(s.remote, s.names)}${Math.floor(s.remote / 12) - 1}. Zweimal schnell drücken: von vorn.` : "Praktisch: die tiefste Taste, dann musst du nicht zum iPad greifen."}</small></span><button class="tb" type="button" data-a="learn">${V.learn ? "Taste drücken …" : s.remote ? "Ausschalten" : "Festlegen"}</button></div>
   <h2>Sicherung</h2><p class="mut">Fortschritt und Stücke liegen nur in diesem Browser. So bringst du sie vom iPad auf den Laptop.</p>
   <div class="acts"><button class="tb" type="button" data-a="bkcopy">Kopieren</button><button class="tb" type="button" data-a="bksave">Als Datei</button><button class="tb" type="button" data-a="bkload">Einfügen und laden</button></div><textarea id="se-bk" rows="3" placeholder="Sicherung hier einfügen" aria-label="Sicherung"></textarea><p id="se-msg" aria-live="polite"></p>
   <div class="acts"><button class="go" value="ok">Schließen</button></div></form>`;

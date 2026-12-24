@@ -203,7 +203,28 @@ async function onward() {
     ok(!p.errs.length, `${n}: keine Skriptfehler`, p.errs.join(' | ')); await p.context().close()
   }
 }
-const all = { flows, workshop, files, small, header, fingers, onward }
+// Mitten im Durchlauf von vorn anfangen: Knopf, Taste R, Doppeldruck am Klavier
+async function redo() {
+  const p = await page(), s = () => p.evaluate(() => { const { t, gi, run, st } = window.__player.state; return { t, gi, extra: run.extra.length, play: st.play, a: st.a, rep: st.repeat } })
+  const mess = async () => { await p.waitForTimeout(900); await p.evaluate(async () => { for (let i = 0; i < 3; i++) { const s = window.__player.state; for (const n of s.groups[s.gi].notes) { key(n.p); key(n.p, false) } await new Promise(r => setTimeout(r, 60)) } key(30); key(30, false) }) }
+  const fresh = (x, m) => ok(x.play && x.gi === 0 && x.extra === 0 && x.t < x.a, m, JSON.stringify(x))
+  await p.goto(url + '#stueck-menuett'); await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player')
+  ok(!await p.locator('#pl-redo').isVisible(), 'Von vorn erst nach dem Start sichtbar')
+  await p.click('[data-sec="1"]'); await p.click('[data-p=repeat]'); await p.click('#pl-play'); await mess()
+  const m = await s(); ok(m.gi === 3 && m.extra === 1, 'Durchlauf läuft mit Fehlgriff', JSON.stringify(m)); await p.pic('von-vorn')
+  await p.click('#pl-redo'); const x = await s(); fresh(x, 'Knopf: von vorn'); ok(x.a > 0 && x.rep, 'Schleife und Abschnitt bleiben')
+  await mess(); await p.keyboard.press('r'); fresh(await s(), 'Taste R: von vorn')
+  await mess(); await p.click('#pl-play'); await p.click('#pl-redo'); fresh(await s(), 'Von vorn aus der Pause')
+  await p.click('[data-p=exit]')
+  await p.click('[aria-label=Einstellungen]'); await p.click('[data-a=learn]'); await p.evaluate(() => { key(21); key(21, false) }); await p.click('text=Schließen')
+  await p.click('text=Ganz durchgehen'); await p.evaluate(() => key(21)); await mess()
+  await p.evaluate(() => key(21)); ok(!(await s()).play && (await s()).gi === 3, 'Klaviertaste einmal: Pause')
+  await p.waitForTimeout(500); await p.evaluate(() => key(21)); ok((await s()).play && (await s()).gi === 3, 'Klaviertaste später nochmal: weiter')
+  await p.waitForTimeout(500); await p.evaluate(() => { key(21); key(21, false); key(21) }); fresh(await s(), 'Klaviertaste zweimal schnell: von vorn')
+  for (const [w, h] of [[1180, 820], [1024, 768], [744, 1133], [390, 844]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await p.pic('von-vorn-' + w); ok(await p.evaluate(() => { const r = document.querySelector('.run').getBoundingClientRect(), h = document.querySelector('.player header'); return r.left >= 0 && r.right <= innerWidth && h.scrollWidth <= h.clientWidth }), `Knöpfe haben Platz: ${w}`) }
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { redo, flows, workshop, files, small, header, fingers, onward }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
