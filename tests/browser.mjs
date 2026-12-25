@@ -369,7 +369,50 @@ async function labels() {
   await p.goto(url + '#fingersatz'); await p.selectOption('#fs-song', 'elise'); await p.click('.nt >> nth=1'); t = await p.textContent('.detail h2'); ok(/^Dis mit Finger/.test(t), 'Werkstatt nennt Dis, nicht Es', t)
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels }
+// Endlosmodus: startet mit dem ersten Griff, wächst beim Spielen, hält an, wenn nichts mehr kommt, und nimmt danach eine Hand ab
+async function endless() {
+  const p = await page(), hint = () => p.textContent('#pl-hint'), items = () => p.evaluate(() => JSON.parse(localStorage['klavier.v1']))
+  const s = () => p.evaluate(() => { const { t, goal, run, st, need } = window.__player.state, { rounds, song } = window.__player.flow; return { t, goal, play: st.play, rate: st.rate, from: run.from, hits: run.hit.size, extra: run.extra.length, need: [...need], bars: song.bars, a: rounds.map(r => r.a), roles: rounds.map(r => r.role).join(''), loops: rounds.map(r => r.loop), sign: window.__player.flow.sign(rounds.at(-1)) } })
+  const until = (f, x) => p.waitForFunction(f, x, { timeout: 25000 }), rate = x => p.evaluate(x => { window.__player.st.rate = x }, x)
+  const grip = () => p.evaluate(() => { for (const x of [...window.__player.state.need]) key(x) })
+  // Was die App spielt, geht hier über den MIDI-Ausgang und steht dann in __app, nach Rollen sortiert
+  await p.click('[aria-label=Einstellungen]'); await p.selectOption('#se-out', 'Testklavier'); await p.click('text=Schließen'); const old = await items()
+  await p.evaluate(() => { window.__app = { L: [], R: [], B: [] }; window.__out.send = ([c, n]) => { const w = window.__player; if (c === 0x90) window.__app[w.flow.at(w.state.t + 0.15).role].push(n) } })
+  // Der Zufall wählt als zweite Schleife die Welle. Die hat weniger Noten je Takt, beim Anhalten muss also auch die Notenseite neu werden.
+  await p.evaluate(() => { let n = 0; Math.random = () => (n++ % 5 === 4 ? 0 : 0.9) })
+  await p.click('[data-a=endlos]'); await p.waitForSelector('.player'); await p.waitForTimeout(300); let a = await s(), b
+  ok(!a.play && a.t === 0 && a.need.join() === '53,57,60' && /Spiel den ersten Griff/.test(await hint()), 'Endlos wartet auf den ersten Griff', await hint()); await p.pic('endlos')
+  await p.evaluate(() => { for (const x of [50, 53, 57, 60]) { key(x); key(x, false) } key(53); key(57) }); await p.waitForTimeout(150); a = await s(); ok(!a.play && a.need.join() === '60', 'Ein halber Griff startet nicht, Suchen auch nicht', a.need)
+  await p.evaluate(() => key(60)); b = await s(); await p.waitForTimeout(300); a = await s(); ok(a.play && b.t >= 0 && a.t > b.t && a.t < 0.6 && a.hits === 3 && !a.extra, 'Der ganze Griff startet, ohne Einzähler', a.t.toFixed(2))
+  // Lange Balken verblassen, wenn die Taste zu früh hochgeht. Das Pedal hält sie auch. Gezählt wird das nicht.
+  const shade = () => p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => { const w = window.__player, q = w.bar(w.song.notes[0]), c = document.getElementById('pl-stage'), d = c.width / c.clientWidth; r(c.getContext('2d').getImageData((q.x + 5) * d, (q.y + 30) * d, 1, 1).data[0]) }))))
+  await until(() => window.__player.state.t > 0.5); const held = await shade(); await p.evaluate(() => { for (const x of [53, 57, 60]) key(x, false) }); const gone = await shade(); await p.evaluate(() => window.__in.onmidimessage({ data: [0xb0, 64, 127] })); const pedal = await shade(); await p.evaluate(() => window.__in.onmidimessage({ data: [0xb0, 64, 0] })); a = await s()
+  ok(held > 240 && gone < 190 && pedal === held && a.hits === 3 && !a.extra && a.play, 'Zu früh losgelassen: der Balken verblasst, mehr nicht', [held, gone, pedal].join(' '))
+  await p.evaluate(() => { key(69); key(69, false) }); a = await s(); await p.evaluate(() => { key(68); key(68, false) }); b = await s(); ok(!a.extra && b.extra === 1, 'Die Hand der App mitspielen ist kein Fehler, eine falsche Taste schon', `${a.extra}, ${b.extra}`)
+  // Der Roboter spielt alles, was dran ist. Links, rechts, zweimal beide, dann geht es gleich beidhändig weiter.
+  await p.evaluate(() => { window.bot = true; const seen = new Set(); const f = () => { const w = window.__player; if (!w) return; const { groups, run, st, t } = w.state; if (window.bot && st.play) for (const g of groups) for (const n of g.notes) { const k = n.i + '/' + n.s + '/' + run.from; if (!seen.has(k) && !run.hit.has(n.i) && n.s > run.from - 0.02 && t >= n.s - 0.02 && t < n.s + 0.5) { seen.add(k); key(n.p); setTimeout(() => key(n.p, false), 60) } } setTimeout(f, 8) }; f() })
+  await rate(3); await until(() => window.__player.state.t > window.__player.flow.rounds[3]?.b - 3.3); await rate(1.4); b = await s()
+  ok(b.roles === 'LRBBB' && b.loops.join('') === '11112' && b.sign.join() === 'Welle', 'Erst links, dann rechts, dann beide, danach gleich beidhändig', `${b.roles} ${b.sign}`)
+  const app = await p.evaluate(() => window.__app); ok(app.L.length === 32 && app.L.every(x => x > 61) && app.R.length === 12 && app.R.every(x => x < 63) && !app.B.length, 'Die App spielt genau die andere Hand', `${app.L.length}, ${app.R.length}, ${app.B.length}`)
+  ok(b.hits > 105 && b.extra === 1 && b.play && await hint() === '', 'Der Strom läuft ohne Unterbrechung durch', `${b.hits} getroffen`); await p.pic('endlos-beide')
+  // Im letzten Takt einer Runde die Hände weg: Er hält am Anfang dieses Takts, die Runde danach wird neu gewählt. Die Noten oben müssen dazu passen.
+  await p.click('#pl-staff'); await until(() => window.__player.state.t > window.__player.flow.rounds[3].b - 2.5); await p.evaluate(() => { window.bot = false }); await until(() => !window.__player.state.st.play); await p.waitForTimeout(500); a = await s()
+  const n = a.a.findIndex(x => x > a.goal), at = a.bars.indexOf(a.goal); ok(a.t === a.goal && at % 4 === 3 && a.rate === 1.25 && /^Angehalten.*Tempo 125 weiter/.test(await hint()), 'Hände weg: hält am Taktanfang und wird langsamer', `Takt ${at + 1}, ${await hint()}`); await p.pic('endlos-halt')
+  ok(n === 4 && /^LRBB[LR]$/.test(a.roles) && a.loops[4] === 1 && /^Nur (links|rechts)$/.test(a.sign.join()), 'Danach nimmt die App eine Hand ab', `${a.roles} ${a.sign}`)
+  ok(await p.evaluate(() => { const { pg, X } = window.__player.state, ns = window.__player.song.notes, d = ns.map((n, i) => X(n.s) - pg.at[i]); return pg.at.length === ns.length && d.every(x => Math.abs(x - d[0]) < 0.01) }), 'Notenseite passt zur neuen Runde')
+  await p.evaluate(() => { window.bot = true }); await grip(); await p.waitForTimeout(100); b = await s(); ok(b.play && b.from === a.goal && b.t >= a.goal && b.t < a.goal + 0.5, 'Der Griff setzt ihn dort fort', `${b.t.toFixed(2)} ab ${a.goal.toFixed(2)}`)
+  await until(x => window.__player.state.t > x, a.a[n] + 0.5); ok((await s()).play, 'und er läuft in die nächste Runde')
+  // Pause geht an den Taktanfang, Start zählt ein
+  await p.click('#pl-play'); a = await s(); ok(!a.play && near(a.goal, a.a[n], 0.01) && a.rate === 1.25 && /^Pause\. Bisher \d+ % getroffen\. Spiel den ersten Griff/.test(await hint()), 'Pause sagt, wie es lief, und bremst nicht', await hint())
+  await p.click('#pl-play'); await p.waitForTimeout(100); b = await s(); ok(b.play && b.from === a.goal && b.t < a.goal - 1.5 && b.t > a.goal - 3.5, 'Start zählt ein', `${b.t.toFixed(2)} vor ${b.from.toFixed(2)}`)
+  await until(x => window.__player.state.t > x, a.goal + 1); await p.click('[data-rate="-1"]'); a = await s(); ok(a.play && a.rate === 1.2 && await p.textContent('#pl-rate') === '120 bpm', 'Tempo ändert sich im Spiel, ohne Neustart', await p.textContent('#pl-rate'))
+  const end = a.bars.length; await until(x => window.__player.flow.song.bars.length > x, end); ok(true, 'Es kommt immer noch eine Runde')
+  // Übezeit zählt, der Lernstand bleibt, wie er war. Das Tempo merkt sich die App, solange sie offen ist.
+  await p.click('[data-p=exit]'); const now = await items(); ok(Object.values(now.days).reduce((x, y) => x + y, 0) >= 15 && JSON.stringify({ ...now, days: 0, set: 0 }) === JSON.stringify({ ...old, days: 0, set: 0 }), 'Minuten zählen, der Lernstand bleibt unberührt', JSON.stringify(now.days))
+  await p.click('[data-a=endlos]'); await p.waitForSelector('.player'); a = await s(); ok(a.rate === 1.2 && a.roles === 'L' && a.t === 0, 'Neu geöffnet: von vorn im gewählten Tempo')
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

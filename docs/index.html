@@ -109,6 +109,7 @@ body.playing { overflow: hidden; background: var(--pet) }
 .ttl { flex: 1 1 60px; line-height: 1.2 } .ttl b, .ttl span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .ttl span { font-size: 14px; color: var(--mut) }
 .player .seg button { padding: 0 11px; font-size: 15px; color: #eef5f4 } .player .seg [aria-pressed=true] { color: #12292d } .player .tb { padding: 0 13px; font-size: 15px; white-space: nowrap } .player .tb[aria-pressed=true] { background: #f7f8f6; color: #12292d } .one { padding: 9px 12px; font-weight: 600; font-size: 15px; white-space: nowrap }
 .tempo, .run { display: flex; align-items: center } .run { gap: 4px } .tempo output { min-width: 56px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums } .player header .go { min-width: 108px; background: var(--felt); color: #fff }
+.player.flow .seg, .player.flow #pl-redo { display: none }
 .secs { display: flex; gap: 4px; padding: 6px 12px; background: #1c3e45; overflow-x: auto } .secs:empty { display: none } .secs button { border: 0; border-radius: 8px; background: #2f5d65; color: #eef5f4; min-height: 44px; min-width: 46px; padding: 0 10px; font-size: 14px; font-weight: 600; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px } .secs [aria-pressed=true] { background: #f7f8f6; color: #12292d }
 .stage { flex: 1; position: relative; min-height: 0 } .stage canvas { position: absolute; inset: 0; touch-action: none } #pl-notes { width: 100%; flex: none; touch-action: none }
 .hint { position: absolute; left: 0; right: 0; top: 14px; margin: 0 auto; text-align: center; font-weight: 600; pointer-events: none; width: fit-content; max-width: calc(100% - 24px); padding: 6px 16px; border-radius: 16px; background: #17363ce6 } .hint:empty { display: none }
@@ -1465,7 +1466,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   }
   var access = null;
   var sent = [];
-  var midi = { state: "aus", names: [], outs: [], on: null, change: null };
+  var midi = { state: "aus", names: [], outs: [], on: null, change: null, pedal: false };
   var outPort = () => access && [...access.outputs.values()].find((o) => o.id === mem.set.out || o.name === mem.set.out);
   async function connect() {
     if (!navigator.requestMIDIAccess) {
@@ -1507,7 +1508,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     } else if (c === 8 || c === 9) {
       if (mem.set.echo) stopTone(p);
       midi.on?.(p, false);
-    }
+    } else if (c === 11 && p === 64) midi.pedal = v > 63;
   }
 
   // src/ui.js
@@ -1624,8 +1625,18 @@ body.playing { overflow: hidden; background: var(--pet) }
     const room = W - X0 - PAD - Math.max(34, Math.min(110, W * 0.08));
     const on = song2.notes.map((n) => n.s).filter((s, i, all) => !i || s - all[i - 1] > 0.031), beats = pulse(song2).map((q) => q[0]);
     const inside = (xs, a2, b2) => xs.filter((x2) => x2 > a2 + 0.05 && x2 < b2 - 0.05);
+    const first = (x2) => {
+      let i = 0, j = on.length;
+      while (i < j) {
+        const m = i + j >> 1;
+        if (on[m] < x2) i = m + 1;
+        else j = m;
+      }
+      return i;
+    };
+    const hits = (a2, b2) => on.slice(first(a2 - 0.02), first(b2 - 0.02));
     const need = (a2, b2) => {
-      const ns = on.filter((s) => s > a2 - 0.02 && s < b2 - 0.02);
+      const ns = hits(a2, b2);
       return Math.max(60, 24 / Math.min(1, ...ns.slice(1).map((s, i) => s - ns[i]).filter((g) => g > 0.09)));
     };
     const cut = (a2, b2) => {
@@ -1639,7 +1650,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     };
     let x = 0;
     return cut(a, b).map(([a2, b2]) => {
-      const k = Math.min(Math.max(170, need(a2, b2)), room / (b2 - a2)), p = { a: a2, b: b2, x, k, w: (b2 - a2) * k, last: on.findLast((s) => s > a2 - 0.02 && s < b2 - 0.02) ?? a2 };
+      const k = Math.min(Math.max(170, need(a2, b2)), room / (b2 - a2)), p = { a: a2, b: b2, x, k, w: (b2 - a2) * k, last: hits(a2, b2).at(-1) ?? a2 };
       x += p.w;
       return p;
     });
@@ -1666,8 +1677,10 @@ body.playing { overflow: hidden; background: var(--pet) }
     let goal2 = null, landed = 0, stops = [];
     let slip = 0, fade = 8;
     let pg = [], cam = null;
+    const flow = o.flow;
+    let round = null, done = 0, fell = false;
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    root.innerHTML = `<section class="player" aria-label="Spieler">
+    root.innerHTML = `<section class="player${flow ? " flow" : ""}" aria-label="Spieler">
     <header>
       <button class="ib" data-p="exit" aria-label="Zurück">${icon("back")}</button>
       <div class="ttl"><b>${esc(o.title || song2.title)}</b><span id="pl-sub"></span></div>
@@ -1685,7 +1698,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   </section>`;
     const $ = (i) => root.querySelector("#" + i);
     const cv = $("pl-stage"), cx = cv.getContext("2d"), nv = $("pl-notes"), nx = nv.getContext("2d");
-    const mine = (n) => st.hand === "B" || n.h === st.hand;
+    const mine = (n) => !n.app && (st.hand === "B" || n.h === st.hand);
     const inLoop = (n) => n.s >= st.a - 0.02 && n.s < st.b - 0.02;
     const since = () => goal2 != null || sc?.on ? st.a : run?.from ?? st.a;
     const due2 = (n) => n.s >= since() - 0.02 && n.s < st.b - 0.02;
@@ -1713,17 +1726,19 @@ body.playing { overflow: hidden; background: var(--pet) }
       cam = null;
       draw();
     }
+    function bunch(ns) {
+      for (const n of ns) if (mine(n)) {
+        const g = groups.at(-1);
+        if (g && n.s - g.s <= 0.031) g.notes.push(n);
+        else groups.push({ s: n.s, notes: [n], got: /* @__PURE__ */ new Set(), err: 0, at: 0, lat: 0 });
+      }
+    }
     function reset() {
       closePick();
       sc = goal2 = null;
       slip = 0;
-      const act2 = song2.notes.filter((n) => mine(n) && inLoop(n));
       groups = [];
-      for (const n of act2) {
-        const g = groups[groups.length - 1];
-        if (g && n.s - g.s <= 0.031) g.notes.push(n);
-        else groups.push({ s: n.s, notes: [n], got: /* @__PURE__ */ new Set(), err: 0, at: 0, lat: 0 });
-      }
+      bunch(song2.notes.filter(inLoop));
       gi = 0;
       ev = song2.notes.findIndex(inLoop);
       if (ev < 0) ev = song2.notes.length;
@@ -1751,9 +1766,9 @@ body.playing { overflow: hidden; background: var(--pet) }
       ci = 0;
       return clicks[0][0];
     }
-    const wait = (g) => g.notes.filter((n) => goal2 != null || sc?.on || !g.got.has(n.p)).map((n) => n.p);
+    const wait = (g) => g.notes.filter((n) => !flow && (goal2 != null || sc?.on) || !g.got.has(n.p)).map((n) => n.p);
     function refreshNeed() {
-      need = new Set(st.mode === "warten" && groups[gi] ? wait(groups[gi]) : []);
+      need = new Set((st.mode === "warten" || flow && goal2 != null) && groups[gi] ? wait(groups[gi]) : []);
     }
     function start() {
       if (st.play) return;
@@ -1771,6 +1786,10 @@ body.playing { overflow: hidden; background: var(--pet) }
       else start();
     };
     function pause() {
+      if (flow) {
+        halt(song2.bars[barAt(song2, Math.max(t, run.from))]);
+        return;
+      }
       st.play = false;
       ui();
     }
@@ -1782,8 +1801,18 @@ body.playing { overflow: hidden; background: var(--pet) }
       start();
     }
     function redo() {
-      if (run?.on) again();
+      if (run?.on && !flow) again();
     }
+    function log() {
+      if (used > 1) {
+        addTime(used);
+        used = 0;
+      }
+    }
+    const pace = (x) => {
+      st.rate = Math.max(0.3, Math.min(1.5, +x.toFixed(2)));
+    };
+    const bpm = () => Math.round(st.rate * 100);
     function step(dt) {
       used += dt;
       const prev = t;
@@ -1806,7 +1835,7 @@ body.playing { overflow: hidden; background: var(--pet) }
           ev = song2.notes.length;
           break;
         }
-        if (st.mode === "hoeren" || !mine(n) && song2.hands.length > 1) tone(n.p, Math.max(0.08, (n.e - n.s) / st.rate), st.mode === "hoeren" ? 0.7 : 0.4, Math.max(0, (n.s - t) / st.rate));
+        if (st.mode === "hoeren" || !mine(n) && song2.hands.length > 1) tone(n.p, Math.max(0.08, ((n.ring ?? n.e) - n.s) / st.rate), st.mode === "hoeren" ? 0.7 : 0.4, Math.max(0, (n.s - t) / st.rate));
       }
       if (st.mode === "tempo") for (const g of groups) {
         if (g.s > t - 0.25 * st.rate) break;
@@ -1814,8 +1843,78 @@ body.playing { overflow: hidden; background: var(--pet) }
           for (const n of g.notes) if (!run.hit.has(n.i) && !run.miss.has(n.i)) run.miss.add(n.i);
         }
       }
+      if (flow) {
+        stream();
+        return;
+      }
       const over = st.mode === "warten" ? gi >= groups.length && t >= tail : t >= st.b + 0.3;
       if (over) finish();
+    }
+    function score(a) {
+      const sum = { B: [0, 0], L: [0, 0], R: [0, 0] };
+      for (const n of song2.notes) if (mine(n) && n.s > a - 0.02 && (run.hit.has(n.i) || run.miss.has(n.i))) for (const k of ["B", n.h]) {
+        sum[k][0] += run.hit.has(n.i) ? 1 : run.why.has(n.i) ? 0.5 : 0;
+        sum[k][1]++;
+      }
+      sum.B[1] += run.extra.filter((e) => e.k === "wrong" && e.t > a - 0.02).length / 2;
+      const [acc, L, R] = ["B", "L", "R"].map((k) => sum[k][0] / sum[k][1]);
+      return { acc, L, R };
+    }
+    function grow() {
+      const end = song2.end, more = flow.next(t, score);
+      if (!more) return;
+      more.up = more.step > 0 && st.rate < flow.top;
+      st.b = song2.end;
+      bunch(song2.notes.slice(more.first));
+      paper();
+      log();
+      clicks.push(...pulse(song2).filter((q) => q[0] > end - 0.02).map(([q, k]) => [q, k === 0]));
+    }
+    function stream() {
+      const r = flow.at(t), i = barAt(song2, t - 0.12);
+      if (r !== round) {
+        round = r;
+        if (r.up) pace(Math.min(flow.top, st.rate + 0.05));
+        if (r.step < 0) pace(st.rate - 0.05);
+        ui();
+      }
+      if (i > done) {
+        done = i;
+        const n = groups.filter((g) => g.s > song2.bars[i - 1] - 0.02 && g.s < song2.bars[i] - 0.02).length, k = i - (n < 4 ? 2 : 1);
+        if (k >= barAt(song2, run.from) && score(song2.bars[k]).acc < 0.15) {
+          halt(song2.bars[i - 1], true);
+          return;
+        }
+      }
+      grow();
+    }
+    function halt(x, bad = false) {
+      round = flow.back(x);
+      fell = bad;
+      done = barAt(song2, x);
+      if (bad) {
+        round.fell = true;
+        pace(Math.round(st.rate * 18) / 20);
+      }
+      st.play = false;
+      st.b = song2.end;
+      groups = groups.filter((g2) => g2.s < st.b - 0.02);
+      log();
+      for (const m of [run.hit, run.miss, run.why]) for (const i of m.keys()) if (!(song2.notes[i]?.s < x - 0.02)) m.delete(i);
+      const g = groups.find((g2) => g2.s > x - 0.02);
+      g.got.clear();
+      goal2 = g.s;
+      place(goal2);
+      slip = tv - t;
+      fade = 8;
+      paper();
+      grow();
+      ui();
+    }
+    function idle() {
+      if (!run.on) return "Spiel den ersten Griff oder tippe auf Start. Nimmst du die Hände weg, wartet die App.";
+      const { acc } = score(0);
+      return `${fell ? "Angehalten." : acc >= 0 ? `Pause. Bisher ${pct(acc)} getroffen.` : "Pause."} Spiel den ersten Griff, dann geht es mit Tempo ${bpm()} weiter.`;
     }
     function press(p, vel = 0.7) {
       if (dead) return;
@@ -1827,6 +1926,21 @@ body.playing { overflow: hidden; background: var(--pet) }
         tap = twice ? 0 : now;
         if (twice) redo();
         else toggle();
+        return;
+      }
+      if (flow && goal2 != null) {
+        const x = goal2, ok = groups[gi].notes.some((n) => n.p === p);
+        flash.push({ p, ok, at: performance.now() });
+        if (ok) {
+          groups[gi].got.add(p);
+          refreshNeed();
+        }
+        if (need.size) return;
+        start();
+        t = x;
+        slip = tv - t;
+        ci = clicks.findIndex((q) => q[0] > x - 0.02);
+        for (const n of groups[gi].notes) run.hit.set(n.i, 0);
         return;
       }
       if (!st.play || sc?.on || st.mode === "hoeren" || goal2 != null && st.mode === "tempo") return;
@@ -1858,6 +1972,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         if (g.s < t - win || g.s < run.from - 0.02) continue;
         for (const n of g.notes) if (n.p === p && !run.hit.has(n.i) && (!best || Math.abs(n.s - t) < Math.abs(best.s - t))) best = n;
       }
+      if (!best && song2.notes.some((n) => n.app && n.p === p && t > n.s - 0.6 * st.rate && t < n.e + 0.6 * st.rate)) return;
       if (best) {
         run.hit.set(best.i, (t - best.s) / st.rate);
         run.miss.delete(best.i);
@@ -1909,14 +2024,14 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (bars.size > 3) out.push(`Dazu Fehler in ${bars.size - 3} weiteren ${bars.size === 4 ? "Takt" : "Takten"}.`);
       return out;
     }
-    const release = (p) => down.delete(p);
+    function release(p) {
+      down.delete(p);
+      if (flow && goal2 != null && groups[gi].got.delete(p)) refreshNeed();
+    }
     function finish() {
       st.play = false;
       run.done = true;
-      if (used > 1) {
-        addTime(used);
-        used = 0;
-      }
+      log();
       if (st.mode === "hoeren") {
         ui();
         if (st.repeat) again();
@@ -1984,20 +2099,20 @@ body.playing { overflow: hidden; background: var(--pet) }
     function ui() {
       root.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === st.mode));
       root.querySelectorAll("[data-hand]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.hand === st.hand));
-      $("pl-rate").textContent = Math.round(st.rate * 100) + " %";
+      $("pl-rate").textContent = flow ? bpm() + " bpm" : pct(st.rate);
       $("pl-aid").textContent = "Hilfe: " + { voll: "Hand", lage: "Lagen", aus: "aus" }[st.aid];
       $("pl-staff").setAttribute("aria-pressed", !!S2.staff);
       $("pl-play").innerHTML = st.play ? icon("pause") + "<span>Pause</span>" : icon("play") + "<span>Start</span>";
       $("pl-redo").style.visibility = run?.on ? "" : "hidden";
       const barsOf = `Takt ${barSpan(song2, barAt(song2, st.a), barAt(song2, st.b - 0.05), " bis ")}`;
-      $("pl-sub").textContent = song2.bars.length > 1 ? barsOf : song2.by || "";
-      $("pl-secs").innerHTML = song2.sections.length < 2 ? "" : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song2.end - 0.01}">Ganz</button>` + song2.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barSpan(song2, s.from, s.to)}</button>`).join("") + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon("loop")} Schleife</button>`;
+      $("pl-sub").textContent = flow ? flow.name(flow.at(t)) : song2.bars.length > 1 ? barsOf : song2.by || "";
+      $("pl-secs").innerHTML = song2.sections.length < 2 || flow ? "" : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song2.end - 0.01}">Ganz</button>` + song2.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barSpan(song2, s.from, s.to)}</button>`).join("") + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon("loop")} Schleife</button>`;
       hint();
     }
     function hint() {
       if (tt) return;
-      const bar2 = barName(song2, barAt(song2, t)), tip = o.onFinger && !S2.dragged ? "Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern." : "";
-      const s = sc?.on || goal2 != null && st.play ? bar2 : st.play ? "" : goal2 != null ? `Weiter ab ${bar2}.` : midi.state === "bereit" ? tip : "Kein Klavier verbunden. Du kannst die Tasten unten antippen.";
+      const bar2 = barName(song2, barAt(song2, t)), tip = o.onFinger && !S2.dragged ? "Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern." : "", here = midi.state === "bereit";
+      const s = sc?.on || goal2 != null && st.play ? bar2 : st.play ? "" : flow && (run.on || here) ? idle() : goal2 != null && !flow ? `Weiter ab ${bar2}.` : here ? tip : "Kein Klavier verbunden. Du kannst die Tasten unten antippen.";
       if ($("pl-hint").textContent !== s) $("pl-hint").textContent = s;
     }
     function setLoop(a, b) {
@@ -2030,8 +2145,9 @@ body.playing { overflow: hidden; background: var(--pet) }
         setLoop(st.a, st.b);
       }
       if (d.rate) {
-        st.rate = Math.max(0.3, Math.min(1.5, +(st.rate + d.rate * 0.05).toFixed(2)));
-        if (st.mode === "tempo" && st.play) {
+        pace(st.rate + d.rate * 0.05);
+        if (flow) flow.top = st.rate;
+        else if (st.mode === "tempo" && st.play) {
           again();
           return;
         }
@@ -2088,7 +2204,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         start();
       }
     };
-    const KEYS = "awsedftgyhujkolpö";
+    const KEYS2 = "awsedftgyhujkolpö";
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       if (e.type === "keydown") {
@@ -2112,9 +2228,9 @@ body.playing { overflow: hidden; background: var(--pet) }
           return;
         }
       }
-      const i = KEYS.indexOf(e.key.toLowerCase());
+      const i = KEYS2.indexOf(e.key.toLowerCase());
       if (i < 0) return;
-      const base = st.hand === "L" || song2.hi < 62 ? 48 : 60, p = base + i;
+      const base = (flow ? flow.at(t).role : st.hand) === "L" || song2.hi < 62 ? 48 : 60, p = base + i;
       if (e.type === "keydown") {
         tone(p, 0.5);
         press(p);
@@ -2172,12 +2288,12 @@ body.playing { overflow: hidden; background: var(--pet) }
       sc = null;
       const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, n = noteAt(x, y);
       if (!n) {
-        hold(e, cv, "band");
+        if (!flow) hold(e, cv, "band");
         return;
       }
       e.preventDefault();
       if (!o.onFinger) {
-        toast("In den Lektionen ist der Fingersatz fest. In deinen Stücken kannst du ihn ändern.");
+        toast(`${flow ? "Im Endlosmodus" : "In den Lektionen"} ist der Fingersatz fest. In deinen Stücken kannst du ihn ändern.`);
         return;
       }
       if (st.play && st.mode !== "warten") pause();
@@ -2265,7 +2381,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     }
     function resume2() {
       const x = goal2, judged = (n) => run.hit.has(n.i) || run.miss.has(n.i);
-      if (x < stops[0] + 0.01) reset();
+      if (x < stops[0] + 0.01 && !flow) reset();
       else {
         goal2 = null;
         let cut = run.cut;
@@ -2350,7 +2466,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (song2.sections.length > 1 && (st.a > 0.05 || st.b < song2.end - 0.05)) toast("Weiter reicht der Abschnitt nicht. „Ganz“ oben öffnet das ganze Stück.");
     };
     const nDown = (e) => {
-      if (busy(e)) return;
+      if (busy(e) || flow) return;
       closePick();
       hold(e, nv, Math.abs(e.clientX - nv.getBoundingClientRect().left - lineX()) < 26 ? "strich" : "seite");
     };
@@ -2370,10 +2486,16 @@ body.playing { overflow: hidden; background: var(--pet) }
       const key = [st.a, st.b, W].join();
       if (!W || pg.key === key) return;
       pg = pages(song2, st.a, st.b, W);
-      cam = null;
       pg.key = key;
-      pg.at = song2.notes.map((n) => strip(n.s));
-      pg.no = song2.notes.map((n) => n.s < st.a - 0.02 ? -1 : n.s < st.b - 0.02 ? pageAt(n.s) : pg.length);
+      if (!flow) cam = null;
+      let k = 0;
+      pg.at = [];
+      pg.no = [];
+      for (const { s } of song2.notes) {
+        while (pg[k + 1]?.a <= s + 0.02) k++;
+        pg.at.push(pg[k].x + (s - pg[k].a) * pg[k].k);
+        pg.no.push(s < st.a - 0.02 ? -1 : s < st.b - 0.02 ? k : pg.length);
+      }
     }
     function page() {
       if (sc?.on && sc.what !== "band") return sc.k;
@@ -2395,15 +2517,16 @@ body.playing { overflow: hidden; background: var(--pet) }
       const ps = song2.pos[h];
       if (!ps?.length) return null;
       if (st.mode === "warten" && mine({ h })) {
-        for (let k = gi; k < groups.length; k++) {
-          const n = groups[k].notes.find((q) => q.h === h);
+        for (let k2 = gi; k2 < groups.length; k2++) {
+          const n = groups[k2].notes.find((q) => q.h === h);
           if (n) return n.pos;
         }
         return ps.length - 1;
       }
       let i = 0;
       while (i + 1 < ps.length && ps[i + 1].s - Math.min(0.4, Math.max(0.03, (ps[i + 1].s - ps[i].e) * 0.6 + 0.08)) <= tv) i++;
-      return i;
+      const k = ps[i].app ? ps.findIndex((p, k2) => k2 > i && !p.app) : -1;
+      return k > 0 && ps[k].s - tv < 2.4 ? k : i;
     };
     function bar(n) {
       const top = H - kh, pps = top / look, ys = top - (n.s - tv) * pps, y1 = Math.min(top, ys), y0 = top - (n.e - tv) * pps + 3;
@@ -2411,6 +2534,8 @@ body.playing { overflow: hidden; background: var(--pet) }
       const k = G.keys[n.p], w = k.b ? k.w : Math.min(k.w * 0.78, 46), h = Math.max(14, y1 - y0);
       return { x: k.c - w / 2, y: y1 - h, w, h, y1, ys };
     }
+    const gone = (n) => flow && n.q > 2 && run.hit.has(n.i) && st.play && tv > n.s + 0.3 && !down.has(n.p) && !midi.pedal;
+    const mark = (i) => flow ? flow.label(i, S2.names) : barNo(song2, i) || "";
     const rr = (c, x, y, w, h, r) => {
       c.beginPath();
       c.roundRect(x, y, w, h, Math.min(r, w / 2, Math.abs(h) / 2));
@@ -2434,47 +2559,47 @@ body.playing { overflow: hidden; background: var(--pet) }
       cx.font = "600 13px Figtree, sans-serif";
       cx.textBaseline = "alphabetic";
       cx.textAlign = "left";
+      if (flow) cx.font = "700 17px Figtree, sans-serif";
       song2.bars.forEach((b, i) => {
         const q = y(b);
-        if (q > 0 && q < top) {
+        if (q > 0 && q < top + (flow ? 18 : 0)) {
           cx.fillStyle = COL.line;
           cx.fillRect(0, q, W, 1);
-          cx.fillStyle = "#8db4b6";
-          if (barNo(song2, i) > 0) cx.fillText(barNo(song2, i), 6, q - 5);
+          cx.fillStyle = flow ? COL.text : "#8db4b6";
+          cx.fillText(mark(i), 6, q - 5);
         }
       });
       const chips = [];
-      if (st.aid !== "aus") {
-        for (const h of song2.hands) if (mine({ h }) || st.mode === "hoeren") song2.pos[h].forEach((p, i, ps) => {
-          const y1 = y(p.s), end = ps[i + 1] ? Math.min(ps[i + 1].s, Math.max(p.e, p.s + 0.1)) : p.e, y0 = y(end);
-          if (y1 < 0 || y0 > top) return;
-          const area = (full, ya, yb) => {
-            const xs = Object.values(full).map((q) => G.keys[q]).filter(Boolean);
-            if (!xs.length) return [0, 0];
-            const x02 = Math.min(...xs.map((k2) => k2.x)), x12 = Math.max(...xs.map((k2) => k2.x + k2.w));
-            if (ya - yb > 5) {
-              cx.globalAlpha = 0.16;
-              cx.fillStyle = COL[h];
-              rr(cx, x02 + 1, yb + 2, x12 - x02 - 2, ya - yb - 4, 9);
-              cx.fill();
-              cx.globalAlpha = 1;
-            }
-            return [x02, x12];
-          };
-          const cut = p.pose ? y(Math.min(p.pose.till, end)) : y1, [x0, x1] = area(p.full, cut, y0);
-          if (p.pose) area(p.pose.full, y1, cut);
-          const stay = p.move?.hold, k = stay && G.keys[(p.pose?.full || p.full)[stay]];
-          if (k) {
-            const a = Math.min(y1 + 30, y(ps[i - 1].s)), b = Math.max(y1 - 30, y0);
-            cx.globalAlpha = 0.5;
+      if (st.aid !== "aus") for (const h of song2.hands) song2.pos[h].forEach((p, i, ps) => {
+        if (!mine(p) && st.mode !== "hoeren") return;
+        const y1 = y(p.s), end = ps[i + 1] ? Math.min(ps[i + 1].s, Math.max(p.e, p.s + 0.1)) : p.e, y0 = y(end);
+        if (y1 < 0 || y0 > top) return;
+        const area = (full, ya, yb) => {
+          const xs = Object.values(full).map((q) => G.keys[q]).filter(Boolean);
+          if (!xs.length) return [0, 0];
+          const x02 = Math.min(...xs.map((k2) => k2.x)), x12 = Math.max(...xs.map((k2) => k2.x + k2.w));
+          if (ya - yb > 5) {
+            cx.globalAlpha = 0.16;
             cx.fillStyle = COL[h];
-            rr(cx, k.c - 5, b, 10, a - b, 5);
+            rr(cx, x02 + 1, yb + 2, x12 - x02 - 2, ya - yb - 4, 9);
             cx.fill();
             cx.globalAlpha = 1;
           }
-          if (p.move && y1 < top + 4) chips.push({ h, y: y1, x0, x1, l: moveLabel(p.move) });
-        });
-      }
+          return [x02, x12];
+        };
+        const cut = p.pose ? y(Math.min(p.pose.till, end)) : y1, [x0, x1] = area(p.full, cut, y0);
+        if (p.pose) area(p.pose.full, y1, cut);
+        const stay = p.move?.hold, k = stay && G.keys[(p.pose?.full || p.full)[stay]];
+        if (k) {
+          const a = Math.min(y1 + 30, y(ps[i - 1].s)), b = Math.max(y1 - 30, y0);
+          cx.globalAlpha = 0.5;
+          cx.fillStyle = COL[h];
+          rr(cx, k.c - 5, b, 10, a - b, 5);
+          cx.fill();
+          cx.globalAlpha = 1;
+        }
+        if (p.move && y1 < top + 4) chips.push({ h, y: y1, x0, x1, l: flow && p.move.hold ? `${p.move.hold} bleibt` : moveLabel(p.move) });
+      });
       cx.textAlign = "center";
       cx.textBaseline = "middle";
       for (const n of song2.notes) {
@@ -2482,7 +2607,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         const q = bar(n);
         if (!q) continue;
         const { x, w, h, y1 } = q, k = G.keys[n.p], act2 = mine(n) || st.mode === "hoeren", held = pick?.i === n.i;
-        cx.globalAlpha = act2 ? due2(n) ? 1 : 0.35 : 0.28;
+        cx.globalAlpha = act2 ? due2(n) && !gone(n) ? 1 : 0.35 : 0.28;
         cx.fillStyle = COL[n.h + (k.b ? "b" : "")];
         rr(cx, x, y1 - h, w, h, 7);
         cx.fill();
@@ -2526,6 +2651,20 @@ body.playing { overflow: hidden; background: var(--pet) }
         cx.fillStyle = COL[c.h];
         cx.fillText(c.l, x + w / 2, yy + 1);
       }
+      cx.font = "700 15px Figtree, sans-serif";
+      if (flow) for (const r of flow.rounds) {
+        const q = y(r.a), ls = q > 0 && q < top + 90 ? flow.sign(r) : [], hh = 20 * ls.length + 8;
+        if (!ls.length) continue;
+        cx.fillStyle = COL.text;
+        cx.fillRect(0, q - 1, W, 2);
+        cx.fillStyle = "#f7f8f6";
+        rr(cx, 6, q - 28 - hh, Math.max(...ls.map((l) => cx.measureText(l).width)) + 24, hh, 14);
+        cx.fill();
+        cx.textAlign = "left";
+        cx.fillStyle = COL.ink;
+        ls.forEach((l, i) => cx.fillText(l, 18, q - 13 - hh + 20 * i));
+        cx.textAlign = "center";
+      }
       keyboard(top, now);
       tags = tags.filter((g) => now - g.at < 1100);
       cx.font = "700 14px Figtree, sans-serif";
@@ -2549,7 +2688,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         const a = st.mode === "hoeren" || !mine(n) ? n.e > tv && st.play : st.mode === "tempo" && n.e > tv;
         if (a && due2(n)) lit[n.p] = { h: n.h, a: mine(n) || st.mode === "hoeren" ? 1 : 0.45 };
       }
-      if (st.mode === "warten" && groups[gi]) {
+      if (need.size) {
         for (const n of groups[gi].notes) if (need.has(n.p)) lit[n.p] = { h: n.h, a: 1 };
       }
       const paint = (k) => {
@@ -2593,13 +2732,11 @@ body.playing { overflow: hidden; background: var(--pet) }
       all.filter((k) => k.b).forEach(paint);
       cx.fillStyle = COL.felt;
       cx.fillRect(0, top - 3, W, 6);
-      if (st.aid === "voll") {
-        for (const h of song2.hands) if (mine({ h }) || st.mode === "hoeren") hand(h, lit);
-      }
+      if (st.aid === "voll") for (const h of song2.hands) hand(h, lit);
     }
     function hand(h, lit) {
       const i = segAt(h);
-      if (i == null) return;
+      if (i == null || !mine(song2.pos[h][i]) && st.mode !== "hoeren") return;
       const ps = song2.pos[h], seg = ps[i], narrow = seg.pose && (st.mode === "warten" && mine({ h }) ? (groups[gi]?.s ?? 1e9) < seg.pose.till - 0.02 : tv < seg.pose.till - 0.12), full = narrow ? seg.pose.full : seg.full, fw = Math.max(20, Math.min(34, G.ww * 0.66)), tips = handPos[h] ||= {};
       for (let f = 1; f <= 5; f++) {
         let k = G.keys[full[f]], x = k?.c, y = k && tipY(k.p, f);
@@ -2688,7 +2825,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (cam == null) cam = pg[page()].x;
       const c = nx, h = parseFloat(nv.style.height), sp = h / 19, ink = "#1b2a2d", paperCol = "#fbfaf6";
       const lineY = (d) => h / 2 - (d - 35) * sp / 2;
-      const top = lineY(45), low = lineY(25), fin = X(song2.end) - 14, lines = (w) => {
+      const top = lineY(45), low = lineY(25), fin = flow ? W : X(song2.end) - 14, lines = (w) => {
         for (const d of [37, 39, 41, 43, 45, 33, 31, 29, 27, 25]) c.fillRect(0, lineY(d) - 0.5, w, 1);
       };
       const open = pg.map((p, j) => clamp(1 - (cam > p.x ? (cam - p.x) / p.w : (p.x - cam) / (pg[j - 1]?.w ?? p.w)), 0, 1));
@@ -2718,10 +2855,8 @@ body.playing { overflow: hidden; background: var(--pet) }
           c.fillStyle = ink;
           c.fillRect(x, top, 1, low - top);
         }
-        if (barNo(song2, i) > 0) {
-          c.fillStyle = "#6d7577";
-          c.fillText(barNo(song2, i), x, 15);
-        }
+        c.fillStyle = "#6d7577";
+        c.fillText(mark(i), x, 15);
       });
       if (fin < W) {
         c.fillStyle = ink;
@@ -2781,7 +2916,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (dead) return;
       dead = true;
       cancelAnimationFrame(raf);
-      if (used > 1) addTime(used);
+      log();
       ro.disconnect();
       removeEventListener("keydown", onKey);
       removeEventListener("keyup", onKey);
@@ -2803,16 +2938,146 @@ body.playing { overflow: hidden; background: var(--pet) }
     const ro = new ResizeObserver(layout);
     ro.observe(cv.parentElement);
     reset();
+    if (flow) {
+      audio();
+      halt(0);
+      slip = 0;
+    }
     tv = t;
     ui();
     layout();
     raf = requestAnimationFrame(frame);
     document.fonts?.load("20px Noten");
-    return { close, st, ui, bar, get song() {
+    return { close, st, ui, bar, flow, get song() {
       return song2;
     }, get state() {
       return { t, gi, run, groups, st, goal: goal2, stops, need, pg, page: page(), line: lineX(), X };
     }, press };
+  }
+
+  // src/stream.js
+  var BPM = 100;
+  var Q = 60 / BPM;
+  var BAR = 4 * Q;
+  var LEAD = 3.5;
+  var GOOD = 0.85;
+  var POOR = 0.6;
+  var KEYS = [{ n: "F", root: 5, acc: -1 }, { n: "C", root: 0, acc: 0 }, { n: "G", root: 7, acc: 1 }];
+  var PROGS = [[[5], [7], [4, 1], [9, 1]], [[0], [7], [9, 1], [5]]];
+  var TEX = [
+    { n: "Akkorde links", L: "hold", R: [0, 1, 2, 1, 0, 1, 2, 1] },
+    { n: "Akkorde rechts", L: [0, 2, 1, 2, 0, 2, 1, 2], R: "hold" },
+    { n: "Welle", L: [0, 1, 2], R: [, , , 0, 1, 2, 1, 0] }
+  ];
+  var GRIP = { L: [[5, 3, 1], [5, 3, 1], [5, 2, 1]], R: [[1, 3, 5], [1, 2, 5], [1, 3, 5]] };
+  var WHO = { L: "Nur links", R: "Nur rechts", B: "Beide Hände" };
+  var laid = {};
+  function lay(key, prog) {
+    if (laid[[key, prog]]) return laid[[key, prog]];
+    const shapes = PROGS[prog].map(([d, min]) => [0, 1, 2].flatMap((inv) => [24, 36, 48].map((o) => {
+      const r = KEYS[key].root + d + o;
+      return { inv, p: [r, r + (min ? 3 : 4), r + 7].map((p, i) => i < inv ? p + 12 : p).sort((a, b) => a - b) };
+    })).filter((c) => c.p[0] >= 46 && c.p[2] <= 63));
+    const far = (a, b) => a.p.reduce((s, x, i) => s + Math.abs(x - b.p[i]), 0);
+    const edge = (c) => 6 * (isBlack(c.p[0]) + isBlack(c.p[2])) + Math.abs(c.p[0] - 52) / 100;
+    let best = { c: Infinity };
+    const walk = (path, c) => {
+      if (c >= best.c) return;
+      if (path.length < 4) {
+        for (const s of shapes[path.length]) walk([...path, s], c + edge(s) + (path.length ? far(path.at(-1), s) : 0));
+        return;
+      }
+      c += far(path[3], path[0]);
+      if (c < best.c) best = { c, path };
+    };
+    walk([], 0);
+    return laid[[key, prog]] = best.path;
+  }
+  function createStream({ size = "M", rnd = Math.random } = {}) {
+    const all = KEYS.flatMap((_, k) => PROGS.flatMap((_2, p) => lay(k, p).flatMap((c) => c.p)));
+    const song2 = { title: "Endlos", by: "", bpm: BPM, meter: 4, beat: Q, pick: 0, hands: ["R", "L"], notes: [], bars: [], chords: [], sections: [], pos: { R: [], L: [] }, end: 0, lo: Math.min(...all) - 8, hi: Math.max(...all) + 12 };
+    const rounds = [];
+    const id = (r) => [r.key, r.prog, r.tex].join(), app2 = (r, h) => r.role !== "B" && r.role !== h;
+    const grip = (c, h) => c.p.map((p, v) => ({ h, p: p + (h === "R" ? 12 : 0), f: GRIP[h][c.inv][v] }));
+    function add(r) {
+      const a = song2.bars.length * BAR, prev = rounds.at(-1), k = KEYS[r.key], tex = TEX[r.tex], shapes = lay(r.key, r.prog), fresh2 = [];
+      Object.assign(r, { a, b: a + 4 * BAR, first: song2.notes.length, bar: song2.bars.length, pos: { L: song2.pos.L.length, R: song2.pos.R.length } });
+      shapes.forEach((c, i) => {
+        const s = a + i * BAR, [d, min] = PROGS[r.prog][i], root = (k.root + d) % 12;
+        song2.bars.push(s);
+        song2.chords.push({ p: root, acc: isBlack(root) ? k.acc : 0, min });
+        for (const h of song2.hands) {
+          const g = grip(c, h), put = (v, at2, q, len) => fresh2.push({ ...g[v], bar: i, s: s + at2 * Q, e: s + (at2 + len) * Q, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app2(r, h), ring: s + 0.97 * BAR });
+          if (tex[h] === "hold") g.forEach((_, v) => put(v, 0, 4, 3.8));
+          else tex[h].forEach((v, j) => put(v, j / 2, 0.5, 0.48));
+        }
+      });
+      fresh2.sort((x, y) => x.s - y.s || x.p - y.p).forEach((n, i) => {
+        n.i = r.first + i;
+      });
+      song2.notes.push(...fresh2);
+      for (const h of song2.hands) {
+        const on = prev && app2(prev, h) === app2(r, h) ? 1 : 0;
+        const ns = [...on ? [lay(prev.key, prev.prog)[3]] : [], ...shapes].flatMap((c, i) => grip(c, h).map((n) => ({ ...n, bar: i - on, s: a + (i - on) * BAR, e: a + (i - on + 1) * BAR - 0.01 })));
+        for (const p of positions(ns, ns.map((n) => n.f), h, size)) {
+          const bars = new Set(p.idx.map((i) => ns[i].bar)), mine = fresh2.filter((n) => n.h === h && bars.has(n.bar)), s = mine[0]?.s;
+          if (!mine.length) continue;
+          const at2 = song2.pos[h].push({ ...p, h, app: app2(r, h), notes: mine.map((n) => n.i), s, e: Math.max(...mine.map((n) => n.e)), move: bars.has(-1) ? null : p.move }) - 1;
+          for (const n of mine) Object.assign(n, { pos: at2, head: n.s - s < 0.031 });
+        }
+      }
+      song2.sections.push({ a, b: r.b, from: r.bar, to: r.bar + 3 });
+      song2.end = r.b;
+      rounds.push(r);
+      return r;
+    }
+    function open(r, sits, step) {
+      const loops = rounds.filter((q, i) => q.loop !== rounds[i - 1]?.loop), other = (n, x2) => [...Array(n).keys()].filter((i) => i !== x2);
+      const cost = (x2) => {
+        const ran = loops.filter((q) => id(q) === id(x2)), weak = ran.length === 1 && loops[ran[0].loop].step < 1;
+        return (weak ? -100 : 3 * ran.length) + 2 * (x2.dim === r.dim) + rnd();
+      };
+      const [, x] = [
+        ...r.prog ? [] : other(KEYS.length, r.key).filter((k) => Math.abs(k - r.key) === 1).map((key) => ({ dim: "key", key })),
+        ...other(PROGS.length, r.prog).map((prog) => ({ dim: "prog", prog })),
+        ...other(TEX.length, r.tex).map((tex) => ({ dim: "tex", tex }))
+      ].map((x2) => ({ key: r.key, prog: r.prog, tex: r.tex, ...x2 })).map((x2) => [cost(x2), x2]).reduce((p, q) => q[0] < p[0] ? q : p);
+      return add({ ...x, loop: r.loop + 1, step, both: 0, bad: 0, ...sits ? { role: "B", queue: [] } : { role: "L", queue: ["R"] } });
+    }
+    function next(t, score) {
+      const r = rounds.at(-1), p = rounds.at(-2);
+      if (!r) return add({ key: 1, prog: 0, tex: 0, dim: "", loop: 1, step: 0, both: 0, bad: 0, role: "L", queue: ["R"] });
+      if (t < song2.end - LEAD) return null;
+      const { acc, L, R } = score(p?.loop === r.loop && p.role === r.role ? r.a - LEAD : r.a);
+      const two = r.role === "B", good = !r.fell && acc >= GOOD, poor = !!r.fell || acc < POOR, both = r.both + two, bad = r.bad + poor;
+      if (bad > 2) return open(r, false, -1);
+      if (two && !poor && both > 1 && (good || both > 3)) return open(r, good, good && !bad ? 1 : 0);
+      const role = !two ? poor ? r.role : r.queue[0] || "B" : !poor ? "B" : L < R ? "L" : "R";
+      return add({ ...r, fell: false, up: false, step: 0, both, bad, role, queue: two || poor ? r.queue : r.queue.slice(1) });
+    }
+    function back(x) {
+      while (rounds.at(-1).a > Math.max(0, x) + 0.02) {
+        const r = rounds.pop();
+        song2.notes.length = r.first;
+        song2.bars.length = song2.chords.length = r.bar;
+        song2.sections.pop();
+        song2.end = r.a;
+        for (const h of song2.hands) song2.pos[h].length = r.pos[h];
+      }
+      return rounds.at(-1);
+    }
+    const label = (i, names) => {
+      const { p, acc, min } = song2.chords[i];
+      return noteName(p, names, acc) + (min ? "m" : "");
+    };
+    const at = (t) => rounds.findLast((r) => r.a <= t + 0.02) || rounds[0];
+    const name = (r) => `${KEYS[r.key].n}-Dur, ${TEX[r.tex].n}`;
+    function sign2(r) {
+      const p = rounds[rounds.indexOf(r) - 1], what = p && p.loop !== r.loop && { key: KEYS[r.key].n + "-Dur", prog: "Andere Akkorde", tex: TEX[r.tex].n }[r.dim];
+      return [what, p?.role !== r.role && WHO[r.role], r.up ? "Schneller" : r.step < 0 && "Langsamer"].filter(Boolean);
+    }
+    next();
+    return { song: song2, rounds, next, back, at, name, sign: sign2, label, top: 0.6 };
   }
 
   // src/main.js
@@ -2903,10 +3168,11 @@ body.playing { overflow: hidden; background: var(--pet) }
   <section class="wrap two"><div><h2>Heute üben</h2><p class="mut">Etwa ${GOAL} Minuten. Erst auffrischen, dann Neues, dann ein Stück.</p><ol class="plan">
     <li><div><b>Auffrischen</b>${d.length ? "" : '<p class="mut">Heute ist nichts fällig. Geübtes kommt nach 1, 3, 7, 16 und 35 Tagen wieder.</p>'}</div>${d.map((x) => `<button class="row" ${x.a}><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span>${icon("play")}</button>`).join("")}</li>
     ${l ? `<li><div><b>Neue Lektion</b></div><button class="row" data-a="lesson" data-l="${l.id}"><span><b>${esc(l.title)}</b><small>${l.d?.length || 0} Übungen${l.z ? `, ${l.z.length} ${l.z.length > 1 ? "Fragen" : "Frage"}` : ""}</small></span>${icon("play")}</button></li>` : ""}
-    <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
+    <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li>
+    <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Erst jede Hand allein, dann beide.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 26.12.2026, 00:10 (54c799d)</footer>`;
+  <footer class="wrap ver">Version 26.12.2026, 00:00 (dfabfb3)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();
@@ -3208,6 +3474,12 @@ body.playing { overflow: hidden; background: var(--pet) }
       S().lastSong = d.id;
       save();
       play(song(d.id), { mode: d.m, rate: d.m === "warten" ? 0.8 : 1, onFinger: (n, f) => setFinger(d.id, n, f) });
+    },
+    endlos: () => {
+      const s = createStream({ size: S().size });
+      if (V.stream) s.top = V.stream.top;
+      V.stream = s;
+      play(s.song, { flow: s, mode: "tempo", rate: s.top });
     },
     quiz: (d) => {
       const l = LESSONS.find((x) => x.id === d.l), f = +d.f;

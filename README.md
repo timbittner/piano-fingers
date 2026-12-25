@@ -8,12 +8,13 @@ Klavierlehrer im Browser: Fallnoten mit sichtbarer Hand, Lernpfad für Lagenwech
 - **Laptop:** dieselbe Adresse oder `docs/index.html` in Chrome oder Edge öffnen und MIDI erlauben.
 - **Ohne Klavier:** Tasten antippen oder die Buchstabenreihe A bis Ö spielen. Leertaste startet und pausiert, R beginnt von vorn.
 - **Spulen:** den Hintergrund zwischen den fallenden Balken anfassen und hoch- oder runterschieben. Oder oben „Noten“ einblenden: Wischen blättert eine Seite, Antippen setzt den roten Strich auf eine Note, ziehen lässt er sich auch. Für den Lernstand zählt nur ein Durchlauf am Stück.
+- **Endlos:** auf „Heute“ unter „Zum Weiterspielen“. Vier Takte Akkordfolge laufen erst für links, dann für rechts, dann für beide Hände, den Rest spielt die App. Danach wechselt die Tonart, die Akkordfolge oder das Muster, immer nur eins davon. Wackelt es mit beiden Händen, nimmt die App für eine Runde eine ab. Triffst du einen Takt lang fast nichts, hält sie an, und der erste Griff setzt sie etwas langsamer fort. In den Lernstand geht davon nur die Übezeit ein.
 
 ## Entwickeln
 
     npm install
     npm run build        # src/ nach docs/index.html
-    node tests/content.mjs   # Lektionen und Stücke auf Taktfehler prüfen
+    node tests/content.mjs   # Lektionen, Stücke und Endlosmodus auf Fehler prüfen
     node tests/bench.mjs -v  # Fingersatz gegen Lehrbuch messen
     node tests/browser.mjs   # Abläufe mit simuliertem MIDI-Klavier (braucht Playwright)
 
@@ -23,6 +24,7 @@ Klavierlehrer im Browser: Fallnoten mit sichtbarer Hand, Lernpfad für Lagenwech
 | `src/music.js` | MIDI- und MusicXML-Import, Kurzschrift, Tonnamen, Begründungen |
 | `src/player.js` | Fallnoten, Notenseiten, Klaviatur, Spulen, Übemodi, Auswertung |
 | `src/path.js`, `src/songs.js` | Lernpfad und Stücke |
+| `src/stream.js` | Endlosmodus: Akkordfolgen, Handmuster und was als Nächstes kommt |
 | `src/io.js` | Speicher, Klang, MIDI |
 | `src/main.js`, `src/ui.js` | Ansichten |
 

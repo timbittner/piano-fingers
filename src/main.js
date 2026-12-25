@@ -5,6 +5,7 @@ import { fromShort, prepare, readFile, assemble, noteName, why, barSpan, moveLab
 import { alternatives, isBlack } from './fingering.js'
 import { db, save, persistent, backup, restore, record, passed, due, day, midi, connect, tone } from './io.js'
 import { openPlayer, COL } from './player.js'
+import { createStream } from './stream.js'
 import { esc, icon, keyboardSvg, figure } from './ui.js'
 
 const app = document.getElementById('app'), stage = document.getElementById('play')
@@ -82,7 +83,8 @@ function heute() {
   <section class="wrap two"><div><h2>Heute üben</h2><p class="mut">Etwa ${GOAL} Minuten. Erst auffrischen, dann Neues, dann ein Stück.</p><ol class="plan">
     <li><div><b>Auffrischen</b>${d.length ? '' : '<p class="mut">Heute ist nichts fällig. Geübtes kommt nach 1, 3, 7, 16 und 35 Tagen wieder.</p>'}</div>${d.map(x => `<button class="row" ${x.a}><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span>${icon('play')}</button>`).join('')}</li>
     ${l ? `<li><div><b>Neue Lektion</b></div><button class="row" data-a="lesson" data-l="${l.id}"><span><b>${esc(l.title)}</b><small>${l.d?.length || 0} Übungen${l.z ? `, ${l.z.length} ${l.z.length > 1 ? 'Fragen' : 'Frage'}` : ''}</small></span>${icon('play')}</button></li>` : ''}
-    <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find(x => x[0] === c.n[1])[1]}` : 'Ganz durchspielen'}</small></span>${icon('play')}</button></li></ol></div>
+    <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find(x => x[0] === c.n[1])[1]}` : 'Ganz durchspielen'}</small></span>${icon('play')}</button></li>
+    <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Erst jede Hand allein, dann beide.</small></span>${icon('play')}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map(x => x.join(' ')).join(', ')}">${week.map(([n, m]) => `<div><em>${m || ''}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join('')}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? '' : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
   <footer class="wrap ver">Version __VERSION__</footer>`
@@ -290,6 +292,7 @@ const act = {
   tab: d => go(d.t), midi: () => connect(), settings, lesson: d => go('pfad', d.l), song: d => go('stuecke', d.id),
   drill: d => playDrill(LESSONS.find(l => l.id === d.l), +d.i, d.m), cell: d => playCell(d.id, +d.i, d.k),
   whole: d => { S().lastSong = d.id; save(); play(song(d.id), { mode: d.m, rate: d.m === 'warten' ? 0.8 : 1, onFinger: (n, f) => setFinger(d.id, n, f) }) },
+  endlos: () => { const s = createStream({ size: S().size }); if (V.stream) s.top = V.stream.top; V.stream = s; play(s.song, { flow: s, mode: 'tempo', rate: s.top }) },
   quiz: d => { const l = LESSONS.find(x => x.id === d.l), f = +d.f; (V.quiz ||= {})[d.l + d.i] = f; if (f === l.z[d.i].a) record(`z:${d.l}:${d.i}`, true, 1); keep() },
   fs: d => { V.fs = { id: d.id, hand: 'R', page: 0, note: null }; go('fingersatz') },
   fshand: d => { V.fs.hand = d.h; keep() }, fspage: d => { V.fs.page += +d.d; V.fs.note = null; keep() },

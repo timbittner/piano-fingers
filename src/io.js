@@ -105,7 +105,7 @@ export function click(strong, when = 0) {
 // ---- MIDI ----
 let access = null
 const sent = []
-export const midi = { state: 'aus', names: [], outs: [], on: null, change: null }
+export const midi = { state: 'aus', names: [], outs: [], on: null, change: null, pedal: false }
 const outPort = () => access && [...access.outputs.values()].find(o => o.id === mem.set.out || o.name === mem.set.out)
 export async function connect() {
   if (!navigator.requestMIDIAccess) { midi.state = 'fehlt'; midi.change?.(); return }
@@ -134,5 +134,5 @@ function message(e) {
     if (k >= 0) { sent.splice(k, 1); return }
     if (mem.set.echo) tone(p, 0, v / 127)
     midi.on?.(p, true, v / 127)
-  } else if (c === 8 || c === 9) { if (mem.set.echo) stopTone(p); midi.on?.(p, false) }
+  } else if (c === 8 || c === 9) { if (mem.set.echo) stopTone(p); midi.on?.(p, false) } else if (c === 11 && p === 64) midi.pedal = v > 63
 }

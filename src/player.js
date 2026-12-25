@@ -54,8 +54,10 @@ export function pages(song, a, b, W) {
   const room = W - X0 - PAD - Math.max(34, Math.min(110, W * 0.08))
   const on = song.notes.map(n => n.s).filter((s, i, all) => !i || s - all[i - 1] > 0.031), beats = pulse(song).map(q => q[0])
   const inside = (xs, a, b) => xs.filter(x => x > a + 0.05 && x < b - 0.05)
+  const first = x => { let i = 0, j = on.length; while (i < j) { const m = (i + j) >> 1; if (on[m] < x) i = m + 1; else j = m } return i }
+  const hits = (a, b) => on.slice(first(a - 0.02), first(b - 0.02))
   // So viele Pixel je Sekunde braucht es: 24 für einen Kopf mit Vorzeichen oder Taktstrich. Verzierungen unter 0,09 s dürfen enger stehen.
-  const need = (a, b) => { const ns = on.filter(s => s > a - 0.02 && s < b - 0.02); return Math.max(60, 24 / Math.min(1, ...ns.slice(1).map((s, i) => s - ns[i]).filter(g => g > 0.09))) }
+  const need = (a, b) => { const ns = hits(a, b); return Math.max(60, 24 / Math.min(1, ...ns.slice(1).map((s, i) => s - ns[i]).filter(g => g > 0.09))) }
   const cut = (a, b) => {
     if ((b - a) * need(a, b) <= room) return [[a, b]]
     const sec = inside(song.sections.map(s => s.a), a, b)
@@ -66,7 +68,7 @@ export function pages(song, a, b, W) {
     return [...cut(a, m), ...cut(m, b)]
   }
   let x = 0
-  return cut(a, b).map(([a, b]) => { const k = Math.min(Math.max(170, need(a, b)), room / (b - a)), p = { a, b, x, k, w: (b - a) * k, last: on.findLast(s => s > a - 0.02 && s < b - 0.02) ?? a }; x += p.w; return p })
+  return cut(a, b).map(([a, b]) => { const k = Math.min(Math.max(170, need(a, b)), room / (b - a)), p = { a, b, x, k, w: (b - a) * k, last: hits(a, b).at(-1) ?? a }; x += p.w; return p })
 }
 
 export function openPlayer(root, song, o) {
@@ -85,9 +87,11 @@ export function openPlayer(root, song, o) {
   let goal = null, landed = 0, stops = [] // gespulte Stelle, an der es noch nicht weiterging, seit wann, und alle Stellen zum Einrasten
   let slip = 0, fade = 8 // so viele Sekunden hinkt das Bild nach dem Loslassen hinterher, und wie schnell es aufholt
   let pg = [], cam = null // Notenseiten und der Blick auf ihren Streifen
+  const flow = o.flow // Endlosmodus: Das Stück wächst beim Spielen, siehe stream.js
+  let round = null, done = 0, fell = false // laufende Runde, letzter geprüfter Takt, und ob der Strom wegen Fehlern steht
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  root.innerHTML = `<section class="player" aria-label="Spieler">
+  root.innerHTML = `<section class="player${flow ? ' flow' : ''}" aria-label="Spieler">
     <header>
       <button class="ib" data-p="exit" aria-label="Zurück">${icon('back')}</button>
       <div class="ttl"><b>${esc(o.title || song.title)}</b><span id="pl-sub"></span></div>
@@ -105,7 +109,7 @@ export function openPlayer(root, song, o) {
   </section>`
   const $ = i => root.querySelector('#' + i)
   const cv = $('pl-stage'), cx = cv.getContext('2d'), nv = $('pl-notes'), nx = nv.getContext('2d')
-  const mine = n => st.hand === 'B' || n.h === st.hand
+  const mine = n => !n.app && (st.hand === 'B' || n.h === st.hand)
   const inLoop = n => n.s >= st.a - 0.02 && n.s < st.b - 0.02
   const since = () => (goal != null || sc?.on ? st.a : run?.from ?? st.a) // davor wird nicht gewertet
   const due = n => n.s >= since() - 0.02 && n.s < st.b - 0.02
@@ -125,11 +129,11 @@ export function openPlayer(root, song, o) {
   }
 
   // ---- Ablauf ----
+  /** Eigene Töne, die zusammen kommen, sind ein Griff. */
+  function bunch(ns) { for (const n of ns) if (mine(n)) { const g = groups.at(-1); if (g && n.s - g.s <= 0.031) g.notes.push(n); else groups.push({ s: n.s, notes: [n], got: new Set(), err: 0, at: 0, lat: 0 }) } }
   function reset() {
     closePick(); sc = goal = null; slip = 0
-    const act = song.notes.filter(n => mine(n) && inLoop(n))
-    groups = []
-    for (const n of act) { const g = groups[groups.length - 1]; if (g && n.s - g.s <= 0.031) g.notes.push(n); else groups.push({ s: n.s, notes: [n], got: new Set(), err: 0, at: 0, lat: 0 }) }
+    groups = []; bunch(song.notes.filter(inLoop))
     gi = 0; ev = song.notes.findIndex(inLoop); if (ev < 0) ev = song.notes.length
     // Spulen rastet auf Anschlägen ein, höchstens bis zum letzten eigenen
     const end = groups.at(-1)?.s ?? st.b
@@ -156,8 +160,8 @@ export function openPlayer(root, song, o) {
     ci = 0
     return clicks[0][0]
   }
-  const wait = g => g.notes.filter(n => goal != null || sc?.on || !g.got.has(n.p)).map(n => n.p)
-  function refreshNeed() { need = new Set(st.mode === 'warten' && groups[gi] ? wait(groups[gi]) : []) }
+  const wait = g => g.notes.filter(n => !flow && (goal != null || sc?.on) || !g.got.has(n.p)).map(n => n.p)
+  function refreshNeed() { need = new Set((st.mode === 'warten' || flow && goal != null) && groups[gi] ? wait(groups[gi]) : []) }
   function start() {
     if (st.play) return
     audio(); $('pl-res').innerHTML = ''
@@ -165,9 +169,12 @@ export function openPlayer(root, song, o) {
     st.play = run.on = true; last = 0; ui()
   }
   const toggle = () => { if (st.play) pause(); else if (run?.done && goal == null) again(); else start() }
-  function pause() { st.play = false; ui() }
+  function pause() { if (flow) { halt(song.bars[barAt(song, Math.max(t, run.from))]); return } st.play = false; ui() }
   function again() { run = null; pause(); reset(); tv = t; start() }
-  function redo() { if (run?.on) again() } // auch mitten im Durchlauf, der angefangene zählt nicht
+  function redo() { if (run?.on && !flow) again() } // auch mitten im Durchlauf, der angefangene zählt nicht
+  function log() { if (used > 1) { addTime(used); used = 0 } }
+  const pace = x => { st.rate = Math.max(0.3, Math.min(1.5, +x.toFixed(2))) }
+  const bpm = () => Math.round(st.rate * 100) // nur im Endlosmodus, dort sind 100 % Tempo 100
 
   function step(dt) {
     used += dt
@@ -185,11 +192,57 @@ export function openPlayer(root, song, o) {
     while (ev < song.notes.length && song.notes[ev].s <= t + 0.03 * st.rate) {
       const n = song.notes[ev++]
       if (n.s >= st.b - 0.02) { ev = song.notes.length; break }
-      if (st.mode === 'hoeren' || (!mine(n) && song.hands.length > 1)) tone(n.p, Math.max(0.08, (n.e - n.s) / st.rate), st.mode === 'hoeren' ? 0.7 : 0.4, Math.max(0, (n.s - t) / st.rate))
+      if (st.mode === 'hoeren' || (!mine(n) && song.hands.length > 1)) tone(n.p, Math.max(0.08, ((n.ring ?? n.e) - n.s) / st.rate), st.mode === 'hoeren' ? 0.7 : 0.4, Math.max(0, (n.s - t) / st.rate))
     }
     if (st.mode === 'tempo') for (const g of groups) { if (g.s > t - 0.25 * st.rate) break; if (!g.skip) for (const n of g.notes) if (!run.hit.has(n.i) && !run.miss.has(n.i)) run.miss.add(n.i) }
+    if (flow) { stream(); return }
     const over = st.mode === 'warten' ? gi >= groups.length && t >= tail : t >= st.b + 0.3
     if (over) finish()
+  }
+
+  // ---- Endlosmodus ----
+  /** Trefferquote der eigenen Töne seit a, zusammen und je Hand. Richtige Taste zur falschen Zeit zählt halb, falsche Tasten ziehen ab. */
+  function score(a) {
+    const sum = { B: [0, 0], L: [0, 0], R: [0, 0] }
+    for (const n of song.notes) if (mine(n) && n.s > a - 0.02 && (run.hit.has(n.i) || run.miss.has(n.i))) for (const k of ['B', n.h]) { sum[k][0] += run.hit.has(n.i) ? 1 : run.why.has(n.i) ? 0.5 : 0; sum[k][1]++ }
+    sum.B[1] += run.extra.filter(e => e.k === 'wrong' && e.t > a - 0.02).length / 2
+    const [acc, L, R] = ['B', 'L', 'R'].map(k => sum[k][0] / sum[k][1])
+    return { acc, L, R }
+  }
+  /** Hängt die nächste Runde an, sobald die Vorschau sie braucht. */
+  function grow() {
+    const end = song.end, more = flow.next(t, score)
+    if (!more) return
+    more.up = more.step > 0 && st.rate < flow.top
+    st.b = song.end; bunch(song.notes.slice(more.first)); paper(); log()
+    clicks.push(...pulse(song).filter(q => q[0] > end - 0.02).map(([q, k]) => [q, k === 0]))
+  }
+  /** Läuft mit jedem Bild mit: Rundenwechsel, und nach jedem Takt die Frage, ob er auseinanderfiel. */
+  function stream() {
+    const r = flow.at(t), i = barAt(song, t - 0.12)
+    if (r !== round) { round = r; if (r.up) pace(Math.min(flow.top, st.rate + 0.05)); if (r.step < 0) pace(st.rate - 0.05); ui() }
+    if (i > done) {
+      done = i
+      // Hat ein Takt weniger als vier Anschläge, zählt der davor mit. Ein verpasster Griff allein hält nichts an.
+      const n = groups.filter(g => g.s > song.bars[i - 1] - 0.02 && g.s < song.bars[i] - 0.02).length, k = i - (n < 4 ? 2 : 1)
+      if (k >= barAt(song, run.from) && score(song.bars[k]).acc < 0.15) { halt(song.bars[i - 1], true); return }
+    }
+    grow()
+  }
+  /** Hält am ersten eigenen Griff ab x an. Liegt er, geht es ohne Einzähler weiter, siehe press(). Runden, die erst danach kämen, werden neu gewählt. */
+  function halt(x, bad = false) {
+    round = flow.back(x); fell = bad; done = barAt(song, x)
+    if (bad) { round.fell = true; pace(Math.round(st.rate * 18) / 20) } // etwa ein Zehntel langsamer
+    st.play = false; st.b = song.end; groups = groups.filter(g => g.s < st.b - 0.02); log()
+    for (const m of [run.hit, run.miss, run.why]) for (const i of m.keys()) if (!(song.notes[i]?.s < x - 0.02)) m.delete(i)
+    const g = groups.find(g => g.s > x - 0.02)
+    g.got.clear(); goal = g.s; place(goal); slip = tv - t; fade = 8; paper(); grow(); ui()
+  }
+  /** Steht der Strom, sagt er, wie es weitergeht. */
+  function idle() {
+    if (!run.on) return 'Spiel den ersten Griff oder tippe auf Start. Nimmst du die Hände weg, wartet die App.'
+    const { acc } = score(0)
+    return `${fell ? 'Angehalten.' : acc >= 0 ? `Pause. Bisher ${pct(acc)} getroffen.` : 'Pause.'} Spiel den ersten Griff, dann geht es mit Tempo ${bpm()} weiter.`
   }
 
   function press(p, vel = 0.7) {
@@ -201,6 +254,15 @@ export function openPlayer(root, song, o) {
       const now = performance.now(), twice = now - tap < 400
       down.delete(p); tap = twice ? 0 : now
       if (twice) redo(); else toggle()
+      return
+    }
+    if (flow && goal != null) { // der Strom steht: Liegt der erste Griff, läuft er sofort weiter
+      const x = goal, ok = groups[gi].notes.some(n => n.p === p)
+      flash.push({ p, ok, at: performance.now() })
+      if (ok) { groups[gi].got.add(p); refreshNeed() }
+      if (need.size) return
+      start(); t = x; slip = tv - t; ci = clicks.findIndex(q => q[0] > x - 0.02)
+      for (const n of groups[gi].notes) run.hit.set(n.i, 0)
       return
     }
     if (!st.play || sc?.on || st.mode === 'hoeren' || goal != null && st.mode === 'tempo') return
@@ -222,6 +284,8 @@ export function openPlayer(root, song, o) {
     let best = null
     const win = WIN * st.rate
     for (const g of groups) { if (g.s > t + win) break; if (g.s < t - win || g.s < run.from - 0.02) continue; for (const n of g.notes) if (n.p === p && !run.hit.has(n.i) && (!best || Math.abs(n.s - t) < Math.abs(best.s - t))) best = n }
+    // Wer mitspielt, was im Strom gerade die App übernimmt, greift nicht daneben
+    if (!best && song.notes.some(n => n.app && n.p === p && t > n.s - 0.6 * st.rate && t < n.e + 0.6 * st.rate)) return
     if (best) { run.hit.set(best.i, (t - best.s) / st.rate); run.miss.delete(best.i); run.why.delete(best.i); flash.push({ p, ok: true, at: performance.now() }) } else if (t > run.from - 0.3) {
       const [k, d] = blame(p), at = performance.now()
       run.extra.push({ p, t, k }); flash.push({ p, ok: false, off: k === 'off', at })
@@ -261,12 +325,15 @@ export function openPlayer(root, song, o) {
     if (bars.size > 3) out.push(`Dazu Fehler in ${bars.size - 3} weiteren ${bars.size === 4 ? 'Takt' : 'Takten'}.`)
     return out
   }
-  const release = p => down.delete(p)
+  function release(p) {
+    down.delete(p)
+    if (flow && goal != null && groups[gi].got.delete(p)) refreshNeed() // der Griff muss liegen, sonst startet jedes Suchen den Strom
+  }
 
   // ---- Auswertung ----
   function finish() {
     st.play = false; run.done = true
-    if (used > 1) { addTime(used); used = 0 }
+    log()
     if (st.mode === 'hoeren') { ui(); if (st.repeat) again(); return }
     const did = groups.filter(g => !g.skip), total = did.reduce((a, g) => a + g.notes.length, 0)
     const acc = st.mode === 'warten' ? did.filter(g => !g.err).length / Math.max(1, did.length) : run.hit.size / Math.max(1, total + run.extra.length * 0.5)
@@ -308,20 +375,20 @@ export function openPlayer(root, song, o) {
   function ui() {
     root.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === st.mode))
     root.querySelectorAll('[data-hand]').forEach(b => b.setAttribute('aria-pressed', b.dataset.hand === st.hand))
-    $('pl-rate').textContent = Math.round(st.rate * 100) + ' %'
+    $('pl-rate').textContent = flow ? bpm() + ' bpm' : pct(st.rate)
     $('pl-aid').textContent = 'Hilfe: ' + { voll: 'Hand', lage: 'Lagen', aus: 'aus' }[st.aid]
     $('pl-staff').setAttribute('aria-pressed', !!S.staff)
     $('pl-play').innerHTML = st.play ? icon('pause') + '<span>Pause</span>' : icon('play') + '<span>Start</span>'
     $('pl-redo').style.visibility = run?.on ? '' : 'hidden' // Platz bleibt frei, damit nichts springt
     const barsOf = `Takt ${barSpan(song, barAt(song, st.a), barAt(song, st.b - 0.05), ' bis ')}`
-    $('pl-sub').textContent = song.bars.length > 1 ? barsOf : song.by || ''
-    $('pl-secs').innerHTML = song.sections.length < 2 ? '' : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song.end - 0.01}">Ganz</button>` + song.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barSpan(song, s.from, s.to)}</button>`).join('') + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon('loop')} Schleife</button>`
+    $('pl-sub').textContent = flow ? flow.name(flow.at(t)) : song.bars.length > 1 ? barsOf : song.by || ''
+    $('pl-secs').innerHTML = song.sections.length < 2 || flow ? '' : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song.end - 0.01}">Ganz</button>` + song.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barSpan(song, s.from, s.to)}</button>`).join('') + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon('loop')} Schleife</button>`
     hint()
   }
   function hint() {
     if (tt) return
-    const bar = barName(song, barAt(song, t)), tip = o.onFinger && !S.dragged ? 'Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern.' : ''
-    const s = sc?.on || goal != null && st.play ? bar : st.play ? '' : goal != null ? `Weiter ab ${bar}.` : midi.state === 'bereit' ? tip : 'Kein Klavier verbunden. Du kannst die Tasten unten antippen.'
+    const bar = barName(song, barAt(song, t)), tip = o.onFinger && !S.dragged ? 'Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern.' : '', here = midi.state === 'bereit'
+    const s = sc?.on || goal != null && st.play ? bar : st.play ? '' : flow && (run.on || here) ? idle() : goal != null && !flow ? `Weiter ab ${bar}.` : here ? tip : 'Kein Klavier verbunden. Du kannst die Tasten unten antippen.'
     if ($('pl-hint').textContent !== s) $('pl-hint').textContent = s
   }
   function setLoop(a, b) { st.a = a; st.b = b; pause(); $('pl-res').innerHTML = ''; run = null; reset(); tv = t; ui() }
@@ -333,7 +400,7 @@ export function openPlayer(root, song, o) {
     closePick()
     if (d.mode) { st.mode = d.mode; setLoop(st.a, st.b) }
     if (d.hand) { st.hand = d.hand; setLoop(st.a, st.b) }
-    if (d.rate) { st.rate = Math.max(0.3, Math.min(1.5, +(st.rate + d.rate * 0.05).toFixed(2))); if (st.mode === 'tempo' && st.play) { again(); return } ui() }
+    if (d.rate) { pace(st.rate + d.rate * 0.05); if (flow) flow.top = st.rate; else if (st.mode === 'tempo' && st.play) { again(); return } ui() }
     if (d.sec) { if (d.sec === 'all') setLoop(0, song.end); else { const s = song.sections[d.sec]; setLoop(s.a, s.b) } }
     if (d.p === 'play') toggle()
     if (d.p === 'again') again()
@@ -362,7 +429,7 @@ export function openPlayer(root, song, o) {
     }
     const i = KEYS.indexOf(e.key.toLowerCase())
     if (i < 0) return
-    const base = st.hand === 'L' || song.hi < 62 ? 48 : 60, p = base + i
+    const base = (flow ? flow.at(t).role : st.hand) === 'L' || song.hi < 62 ? 48 : 60, p = base + i
     if (e.type === 'keydown') { tone(p, 0.5); press(p) } else release(p)
   }
   function hitKey(e) {
@@ -390,9 +457,9 @@ export function openPlayer(root, song, o) {
     if (busy(e)) return
     closePick(); sc = null
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, n = noteAt(x, y)
-    if (!n) { hold(e, cv, 'band'); return }
+    if (!n) { if (!flow) hold(e, cv, 'band'); return }
     e.preventDefault()
-    if (!o.onFinger) { toast('In den Lektionen ist der Fingersatz fest. In deinen Stücken kannst du ihn ändern.'); return }
+    if (!o.onFinger) { toast(`${flow ? 'Im Endlosmodus' : 'In den Lektionen'} ist der Fingersatz fest. In deinen Stücken kannst du ihn ändern.`); return }
     if (st.play && st.mode !== 'warten') pause()
     cv.setPointerCapture?.(e.pointerId)
     pick = { i: n.i, f: n.f, x, y, id: e.pointerId, drag: true, moved: false }
@@ -453,7 +520,7 @@ export function openPlayer(root, song, o) {
   /** Weiter ab der gespulten Stelle. Was davor gespielt ist, bleibt stehen, ab hier wird neu gewertet. */
   function resume() {
     const x = goal, judged = n => run.hit.has(n.i) || run.miss.has(n.i)
-    if (x < stops[0] + 0.01) reset() // ganz vorn: ein neuer Durchlauf
+    if (x < stops[0] + 0.01 && !flow) reset() // ganz vorn: ein neuer Durchlauf
     else {
       goal = null
       let cut = run.cut
@@ -515,7 +582,7 @@ export function openPlayer(root, song, o) {
     else if (k !== q.k) edge()
   }
   const edge = () => { if (song.sections.length > 1 && (st.a > 0.05 || st.b < song.end - 0.05)) toast('Weiter reicht der Abschnitt nicht. „Ganz“ oben öffnet das ganze Stück.') }
-  const nDown = e => { if (busy(e)) return; closePick(); hold(e, nv, Math.abs(e.clientX - nv.getBoundingClientRect().left - lineX()) < 26 ? 'strich' : 'seite') }
+  const nDown = e => { if (busy(e) || flow) return; closePick(); hold(e, nv, Math.abs(e.clientX - nv.getBoundingClientRect().left - lineX()) < 26 ? 'strich' : 'seite') }
 
   // ---- Notenseiten ----
   const pageAt = s => Math.max(0, pg.findLastIndex(p => p.a <= s + 0.02))
@@ -527,8 +594,11 @@ export function openPlayer(root, song, o) {
   function paper() { // Seiten für den geübten Bereich
     const key = [st.a, st.b, W].join()
     if (!W || pg.key === key) return
-    pg = pages(song, st.a, st.b, W); cam = null; pg.key = key
-    pg.at = song.notes.map(n => strip(n.s)); pg.no = song.notes.map(n => (n.s < st.a - 0.02 ? -1 : n.s < st.b - 0.02 ? pageAt(n.s) : pg.length))
+    pg = pages(song, st.a, st.b, W); pg.key = key
+    if (!flow) cam = null // beim Strom kommen hinten nur Seiten dazu
+    let k = 0
+    pg.at = []; pg.no = []
+    for (const { s } of song.notes) { while (pg[k + 1]?.a <= s + 0.02) k++; pg.at.push(pg[k].x + (s - pg[k].a) * pg[k].k); pg.no.push(s < st.a - 0.02 ? -1 : s < st.b - 0.02 ? k : pg.length) }
   }
   /** Aufgeschlagene Seite. Umgeblättert wird kurz vor ihrem Ende, aber erst nach dem letzten Anschlag. */
   function page() {
@@ -552,7 +622,8 @@ export function openPlayer(root, song, o) {
     if (st.mode === 'warten' && mine({ h })) { for (let k = gi; k < groups.length; k++) { const n = groups[k].notes.find(q => q.h === h); if (n) return n.pos } return ps.length - 1 }
     let i = 0
     while (i + 1 < ps.length && ps[i + 1].s - Math.min(0.4, Math.max(0.03, (ps[i + 1].s - ps[i].e) * 0.6 + 0.08)) <= tv) i++
-    return i
+    const k = ps[i].app ? ps.findIndex((p, k) => k > i && !p.app) : -1 // Gleich bist du mit dieser Hand wieder dran: einen Takt vorher liegt sie schon da
+    return k > 0 && ps[k].s - tv < 2.4 ? k : i
   }
   // Lage eines Balkens auf der Bühne, null wenn er nicht zu sehen ist
   function bar(n) {
@@ -561,6 +632,9 @@ export function openPlayer(root, song, o) {
     const k = G.keys[n.p], w = k.b ? k.w : Math.min(k.w * 0.78, 46), h = Math.max(14, y1 - y0)
     return { x: k.c - w / 2, y: y1 - h, w, h, y1, ys }
   }
+  /** Im Strom verblasst ein langer Ton, den du zu früh loslässt. Das ist nur ein Hinweis, kein Fehler. Das Pedal hält auch. */
+  const gone = n => flow && n.q > 2 && run.hit.has(n.i) && st.play && tv > n.s + 0.3 && !down.has(n.p) && !midi.pedal
+  const mark = i => (flow ? flow.label(i, S.names) : barNo(song, i) || '') // steht am Taktstrich: Taktnummer oder Akkord
   const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, Math.min(r, w / 2, Math.abs(h) / 2)) }
   function tipY(p, f) { const top = H - kh; return isBlack(p) ? top + kh * 0.42 : top + kh * (f === 1 ? 0.8 : f === 5 ? 0.72 : 0.66) }
 
@@ -571,10 +645,12 @@ export function openPlayer(root, song, o) {
     for (const k of Object.values(G.keys)) if (k.b) { cx.fillStyle = COL.lane; cx.fillRect(k.x, 0, k.w, top) } else if ([0, 5].includes(k.p % 12)) { cx.fillStyle = COL.line; cx.fillRect(k.x, 0, 1, top) }
     // Taktstriche
     cx.font = '600 13px Figtree, sans-serif'; cx.textBaseline = 'alphabetic'; cx.textAlign = 'left'
-    song.bars.forEach((b, i) => { const q = y(b); if (q > 0 && q < top) { cx.fillStyle = COL.line; cx.fillRect(0, q, W, 1); cx.fillStyle = '#8db4b6'; if (barNo(song, i) > 0) cx.fillText(barNo(song, i), 6, q - 5) } })
+    if (flow) cx.font = '700 17px Figtree, sans-serif'
+    song.bars.forEach((b, i) => { const q = y(b); if (q > 0 && q < top + (flow ? 18 : 0)) { cx.fillStyle = COL.line; cx.fillRect(0, q, W, 1); cx.fillStyle = flow ? COL.text : '#8db4b6'; cx.fillText(mark(i), 6, q - 5) } })
     // Handlagen als Felder
     const chips = []
-    if (st.aid !== 'aus') for (const h of song.hands) if (mine({ h }) || st.mode === 'hoeren') song.pos[h].forEach((p, i, ps) => {
+    if (st.aid !== 'aus') for (const h of song.hands) song.pos[h].forEach((p, i, ps) => {
+      if (!mine(p) && st.mode !== 'hoeren') return
       const y1 = y(p.s), end = ps[i + 1] ? Math.min(ps[i + 1].s, Math.max(p.e, p.s + 0.1)) : p.e, y0 = y(end)
       if (y1 < 0 || y0 > top) return
       const area = (full, ya, yb) => {
@@ -592,7 +668,7 @@ export function openPlayer(root, song, o) {
         const a = Math.min(y1 + 30, y(ps[i - 1].s)), b = Math.max(y1 - 30, y0)
         cx.globalAlpha = 0.5; cx.fillStyle = COL[h]; rr(cx, k.c - 5, b, 10, a - b, 5); cx.fill(); cx.globalAlpha = 1
       }
-      if (p.move && y1 < top + 4) chips.push({ h, y: y1, x0, x1, l: moveLabel(p.move) })
+      if (p.move && y1 < top + 4) chips.push({ h, y: y1, x0, x1, l: flow && p.move.hold ? `${p.move.hold} bleibt` : moveLabel(p.move) })
     })
     // Noten
     cx.textAlign = 'center'; cx.textBaseline = 'middle'
@@ -601,7 +677,7 @@ export function openPlayer(root, song, o) {
       const q = bar(n)
       if (!q) continue
       const { x, w, h, y1 } = q, k = G.keys[n.p], act = mine(n) || st.mode === 'hoeren', held = pick?.i === n.i
-      cx.globalAlpha = act ? (due(n) ? 1 : 0.35) : 0.28
+      cx.globalAlpha = act ? (due(n) && !gone(n) ? 1 : 0.35) : 0.28
       cx.fillStyle = COL[n.h + (k.b ? 'b' : '')]
       rr(cx, x, y1 - h, w, h, 7); cx.fill()
       if (run?.hit.has(n.i) && st.mode === 'tempo') { cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke() }
@@ -626,6 +702,15 @@ export function openPlayer(root, song, o) {
       cx.strokeStyle = COL[c.h]; cx.lineWidth = 1.5; cx.stroke()
       cx.fillStyle = COL[c.h]; cx.fillText(c.l, x + w / 2, yy + 1)
     }
+    // Im Strom steht am Anfang einer Runde, was sich ändert
+    cx.font = '700 15px Figtree, sans-serif'
+    if (flow) for (const r of flow.rounds) {
+      const q = y(r.a), ls = q > 0 && q < top + 90 ? flow.sign(r) : [], hh = 20 * ls.length + 8
+      if (!ls.length) continue
+      cx.fillStyle = COL.text; cx.fillRect(0, q - 1, W, 2)
+      cx.fillStyle = '#f7f8f6'; rr(cx, 6, q - 28 - hh, Math.max(...ls.map(l => cx.measureText(l).width)) + 24, hh, 14); cx.fill()
+      cx.textAlign = 'left'; cx.fillStyle = COL.ink; ls.forEach((l, i) => cx.fillText(l, 18, q - 13 - hh + 20 * i)); cx.textAlign = 'center'
+    }
     keyboard(top, now)
     // Warum ein Anschlag nicht zählt, steht kurz über der Taste
     tags = tags.filter(g => now - g.at < 1100)
@@ -642,7 +727,7 @@ export function openPlayer(root, song, o) {
     flash = flash.filter(f => now - f.at < 350)
     const lit = {}
     if (st.play || st.mode === 'warten') for (const n of song.notes) { if (n.s > tv + 0.05) break; const a = st.mode === 'hoeren' || !mine(n) ? n.e > tv && st.play : st.mode === 'tempo' && n.e > tv; if (a && due(n)) lit[n.p] = { h: n.h, a: mine(n) || st.mode === 'hoeren' ? 1 : 0.45 } }
-    if (st.mode === 'warten' && groups[gi]) for (const n of groups[gi].notes) if (need.has(n.p)) lit[n.p] = { h: n.h, a: 1 }
+    if (need.size) for (const n of groups[gi].notes) if (need.has(n.p)) lit[n.p] = { h: n.h, a: 1 }
     const paint = k => {
       const h = k.b ? kh * 0.62 : kh, f = flash.find(q => q.p === k.p), l = lit[k.p], d = down.has(k.p)
       cx.fillStyle = k.b ? COL.black : COL.white
@@ -659,12 +744,12 @@ export function openPlayer(root, song, o) {
     for (const k of all) if (!k.b && (k.p % 12 === 0 || G.ww > 38)) { cx.fillStyle = k.p === 60 ? COL.felt : '#6d7577'; cx.fillText(noteName(k.p, S.names) + (k.p % 12 === 0 && G.ww > 26 ? Math.floor(k.p / 12) - 1 : ''), k.c, H - 11) }
     all.filter(k => k.b).forEach(paint)
     cx.fillStyle = COL.felt; cx.fillRect(0, top - 3, W, 6)
-    if (st.aid === 'voll') for (const h of song.hands) if (mine({ h }) || st.mode === 'hoeren') hand(h, lit)
+    if (st.aid === 'voll') for (const h of song.hands) hand(h, lit)
   }
 
   function hand(h, lit) {
     const i = segAt(h)
-    if (i == null) return
+    if (i == null || !mine(song.pos[h][i]) && st.mode !== 'hoeren') return
     const ps = song.pos[h], seg = ps[i], narrow = seg.pose && (st.mode === 'warten' && mine({ h }) ? (groups[gi]?.s ?? 1e9) < seg.pose.till - 0.02 : tv < seg.pose.till - 0.12), full = narrow ? seg.pose.full : seg.full, fw = Math.max(20, Math.min(34, G.ww * 0.66)), tips = (handPos[h] ||= {})
     for (let f = 1; f <= 5; f++) {
       let k = G.keys[full[f]], x = k?.c, y = k && tipY(k.p, f)
@@ -715,7 +800,7 @@ export function openPlayer(root, song, o) {
     if (cam == null) cam = pg[page()].x
     const c = nx, h = parseFloat(nv.style.height), sp = h / 19, ink = '#1b2a2d', paperCol = '#fbfaf6'
     const lineY = d => h / 2 - (d - 35) * sp / 2 // d = Stammtonnummer, C4 = 35
-    const top = lineY(45), low = lineY(25), fin = X(song.end) - 14, lines = w => { for (const d of [37, 39, 41, 43, 45, 33, 31, 29, 27, 25]) c.fillRect(0, lineY(d) - 0.5, w, 1) }
+    const top = lineY(45), low = lineY(25), fin = flow ? W : X(song.end) - 14, lines = w => { for (const d of [37, 39, 41, 43, 45, 33, 31, 29, 27, 25]) c.fillRect(0, lineY(d) - 0.5, w, 1) }
     // Wie weit ist jede Seite aufgeschlagen? 1 = ganz. Die nächste schaut rechts schon blass herein.
     const open = pg.map((p, j) => clamp(1 - (cam > p.x ? (cam - p.x) / p.w : (p.x - cam) / (pg[j - 1]?.w ?? p.w)), 0, 1))
     c.fillStyle = paperCol; c.fillRect(0, 0, W, h)
@@ -728,7 +813,7 @@ export function openPlayer(root, song, o) {
       const x = X(b) - 14
       if (x < X0 - 20 || x > W + 20) return
       if (x > X0 + 12) { c.fillStyle = ink; c.fillRect(x, top, 1, low - top) }
-      if (barNo(song, i) > 0) { c.fillStyle = '#6d7577'; c.fillText(barNo(song, i), x, 15) }
+      c.fillStyle = '#6d7577'; c.fillText(mark(i), x, 15)
     })
     if (fin < W) { c.fillStyle = ink; c.fillRect(fin - 7, top, 1, low - top); c.fillRect(fin - 3, top, 3, low - top) }
     c.font = `${sp * 4}px Noten`; c.textAlign = 'left'
@@ -775,7 +860,7 @@ export function openPlayer(root, song, o) {
   }
   function close() {
     if (dead) return
-    dead = true; cancelAnimationFrame(raf); if (used > 1) addTime(used)
+    dead = true; cancelAnimationFrame(raf); log()
     ro.disconnect(); removeEventListener('keydown', onKey); removeEventListener('keyup', onKey)
     root.removeEventListener('click', onClick); midi.on = null; root.innerHTML = ''
   }
@@ -785,7 +870,9 @@ export function openPlayer(root, song, o) {
   for (const c of [cv, nv]) { c.addEventListener('pointermove', slide); for (const x of ['pointerup', 'pointercancel', 'pointerleave']) c.addEventListener(x, pUp) }
   midi.on = (p, on, v) => (on ? press(p, v) : release(p))
   const ro = new ResizeObserver(layout); ro.observe(cv.parentElement)
-  reset(); tv = t; ui(); layout(); raf = requestAnimationFrame(frame)
+  reset()
+  if (flow) { audio(); halt(0); slip = 0 } // Der Strom wartet auf den ersten Griff. Ton erlaubt der Browser nur jetzt, beim Antippen, eine Klaviertaste zählt dafür nicht
+  tv = t; ui(); layout(); raf = requestAnimationFrame(frame)
   document.fonts?.load('20px Noten')
-  return { close, st, ui, bar, get song() { return song }, get state() { return { t, gi, run, groups, st, goal, stops, need, pg, page: page(), line: lineX(), X } }, press }
+  return { close, st, ui, bar, flow, get song() { return song }, get state() { return { t, gi, run, groups, st, goal, stops, need, pg, page: page(), line: lineX(), X } }, press }
 }
