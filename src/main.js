@@ -1,7 +1,7 @@
 // Ansichten und Navigation.
 import { UNITS, LESSONS, SOURCES } from './path.js'
 import { SONGS, LEVEL } from './songs.js'
-import { fromShort, prepare, readFile, assemble, noteName, why, barNo, moveLabel, parsePitch } from './music.js'
+import { fromShort, prepare, readFile, assemble, noteName, why, barSpan, moveLabel, parsePitch } from './music.js'
 import { alternatives, isBlack } from './fingering.js'
 import { db, save, persistent, backup, restore, record, passed, due, day, midi, connect, tone } from './io.js'
 import { openPlayer, COL } from './player.js'
@@ -70,7 +70,7 @@ function dueList() {
   const h = t => [...(t + day())].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)
   return out.sort((a, b) => h(a.k) - h(b.k)).slice(0, 5)
 }
-const secName = (s, i) => { const q = s.sections[i]; return q.from === q.to ? `Takt ${barNo(s, q.from)}` : `Takt ${barNo(s, q.from)} bis ${barNo(s, q.to)}` }
+const secName = (s, i) => `Takt ${barSpan(s, s.sections[i].from, s.sections[i].to, ' bis ')}`
 function currentSong() {
   const id = db().set.lastSong || 'ode', s = song(id)
   return s ? { id, s, n: nextCell(s, id) } : { id: 'ode', s: song('ode'), n: nextCell(song('ode'), 'ode') }
@@ -135,7 +135,7 @@ function stuecke() {
 function songPage(id) {
   const s = song(id), st = stepsOf(s), nc = nextCell(s, id), mv = h => s.pos[h].length - 1
   return `<section class="wrap"><a class="up" href="#stuecke">${icon('back')} Stücke</a><h1>${esc(s.title)}</h1><p class="lead">${esc(s.by || '')}</p>
-  <p>${s.bars.length} Takte, ${s.bpm} Schläge pro Minute. ${s.hands.map(h => `${handName(h)} ${mv(h)} ${mv(h) === 1 ? 'Lagenwechsel' : 'Lagenwechsel'}`).join(', ')}.</p>
+  <p>${s.bars.length - (s.pick || 0)} Takte, ${s.bpm} Schläge pro Minute. ${s.hands.map(h => `${handName(h)} ${mv(h)} ${mv(h) === 1 ? 'Lagenwechsel' : 'Lagenwechsel'}`).join(', ')}.</p>
   <div class="acts"><button class="go big" ${nc ? `data-a="cell" data-id="${esc(id)}" data-i="${nc[0]}" data-k="${nc[1]}"` : `data-a="whole" data-id="${esc(id)}" data-m="tempo"`}>${icon('play')}<span>${nc ? `Weiter: ${secName(s, nc[0])}, ${st.find(x => x[0] === nc[1])[1]}` : 'Ganz im Tempo'}</span></button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="warten">Ganz durchgehen</button><button class="tb" data-a="fs" data-id="${esc(id)}">Fingersatz ändern</button></div>
   <h2>Übeweg</h2><p class="mut">Ein Abschnitt nach dem anderen, von links nach rechts. Du kannst jedes Feld direkt antippen.</p>
   <div class="scroll"><table class="way"><thead><tr><th scope="col">Abschnitt</th>${st.map(x => `<th scope="col">${x[1]}</th>`).join('')}</tr></thead><tbody>${s.sections.map((q, i) => `<tr><th scope="row">${secName(s, i)}</th>${st.map(x => { const ok = passed(cell(id, i, x[0])), nw = nc && nc[0] === i && nc[1] === x[0], b = db().items[cell(id, i, x[0])]?.best; return `<td><button data-a="cell" data-id="${esc(id)}" data-i="${i}" data-k="${x[0]}" class="${ok ? 'ok' : nw ? 'now' : ''}" aria-label="${secName(s, i)}, ${x[1]}${ok ? ', geschafft' : ''}">${ok ? icon('check') : b ? Math.round(b * 100) + ' %' : nw ? icon('play') : ''}</button></td>` }).join('')}</tr>`).join('')}</tbody></table></div>
@@ -196,14 +196,14 @@ function roll(s, q, ns) {
     const t = moveLabel(p.move), w = t.length * 7.6 + 8
     if (t && Math.abs(a - p.s) < 0.04) { const lx = Math.min(W - w, Math.max(x, lastX)); if (lx - x < 60) { g += `<text x="${lx}" y="${top - 12}" class="rm">${t}</text><line x1="${x + 1}" x2="${x + 1}" y1="${top - 6}" y2="${y0}" class="rt"/>`; lastX = lx + w } }
   })
-  for (const n of ns) { const x = X(n.s), w = Math.max(20, X(n.e) - x - 2), h = Math.max(20, rh), y = Y(n.p) + rh / 2 - h / 2; g += `<g class="nt ${n.h}${n.i === V.fs.note ? ' sel' : ''}${n.f !== n.f2 && !n.printed ? ' two' : ''}" data-a="note" data-n="${n.i}" tabindex="0" role="button" aria-label="${noteName(n.p, S().names)}, Finger ${n.f}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><text x="${x + 10.5}" y="${y + h / 2 + 5.5}">${n.f}</text></g>` }
+  for (const n of ns) { const x = X(n.s), w = Math.max(20, X(n.e) - x - 2), h = Math.max(20, rh), y = Y(n.p) + rh / 2 - h / 2; g += `<g class="nt ${n.h}${n.i === V.fs.note ? ' sel' : ''}${n.f !== n.f2 && !n.printed ? ' two' : ''}" data-a="note" data-n="${n.i}" tabindex="0" role="button" aria-label="${noteName(n.p, S().names, n.acc)}, Finger ${n.f}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><text x="${x + 10.5}" y="${y + h / 2 + 5.5}">${n.f}</text></g>` }
   return `<svg viewBox="0 0 ${W} ${H + 4}" style="min-width:${Math.min(W, 1400) * 0.7}px" class="rollsvg">${g}</svg>`
 }
 function detail(s, i) {
   const n = s.notes[i], ns = s.notes.filter(x => x.h === n.h), P = s.pos[n.h][n.pos], nx = s.pos[n.h][n.pos + 1], k = ns.indexOf(n)
   const alt = alternatives(ns.map(x => ({ ...x, lock: x.i === i ? 0 : x.lock })), ns.map(x => x.f), k, n.h, S().size), ks = Object.values(P.full)
   const word = e => (e < 0.4 ? 'gleich gut' : e < 4 ? 'geht auch' : e < 12 ? 'umständlich' : 'kaum spielbar')
-  return `<div class="detail two"><div><h2>${noteName(n.p, S().names)} mit Finger ${n.f}</h2><p>${esc(why(s, i, S().names))}</p>${n.f2 !== n.f && !n.printed && !n.mine ? `<p class="mut">Das zweite Rechenmodell nähme hier Finger ${n.f2}. Beides kann richtig sein, nimm das Bequemere.</p>` : ''}
+  return `<div class="detail two"><div><h2>${noteName(n.p, S().names, n.acc)} mit Finger ${n.f}</h2><p>${esc(why(s, i, S().names))}</p>${n.f2 !== n.f && !n.printed && !n.mine ? `<p class="mut">Das zweite Rechenmodell nähme hier Finger ${n.f2}. Beides kann richtig sein, nimm das Bequemere.</p>` : ''}
   <div class="fing alt" role="group" aria-label="Finger festlegen">${[1, 2, 3, 4, 5].map(f => { const a = alt.find(x => x.f === f); return `<button data-a="setf" data-n="${i}" data-f="${f}" aria-pressed="${n.f === f}"><b>${f}</b><small>${n.f === f ? (n.mine ? 'deine Wahl' : 'gewählt') : word(a.extra)}</small></button>` }).join('')}</div>${n.mine ? `<button class="tb" data-a="setf" data-n="${i}" data-f="0">Wieder automatisch</button>` : ''}</div>
   <div>${keyboardSvg({ lo: Math.min(...ks) - 2, hi: Math.max(...ks) + 2, groups: [{ hand: n.h, keys: P.keys }], mark: n.p, names: S().names, label: 'Handlage' })}<p class="mut">${P.notes.length} ${P.notes.length > 1 ? 'Töne' : 'Ton'} in dieser Lage.${nx ? ` Danach: ${moveLabel(nx.move)}.` : ''}</p></div></div>`
 }

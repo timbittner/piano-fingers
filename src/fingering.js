@@ -330,7 +330,7 @@ export function positions(notes, fingers, hand, size = 'M') {
     if (g === n.f) return x === y
     if (x === y) return false
     const { k, d } = reach(hand, { x, f: g }, { x: y, f: n.f }), s = S[k]
-    return d >= Math.max(1, s[1]) && d <= s[4]
+    return d >= Math.max(1, s[1]) && (d <= s[4] || Math.abs(p - n.p) === 2) // Ein Ganzton passt immer, auch E-Fis zwischen 3 und 4
   }
   const fits = (keys, ns) => ns.every(n => Object.entries(keys).every(([g, p]) => pair(+g, p, n)))
   sl.forEach((o, si) => {
@@ -340,8 +340,9 @@ export function positions(notes, fingers, hand, size = 'M') {
       let keep = true
       if (!fits(seg.hold, ns)) {
         // Der liegende Finger wird woanders gebraucht. Lag er lange, ist das ein eigener Wechsel.
-        if (Object.keys(seg.keys).length >= 3 && ns.some(n => seg.hold[n.f])) keep = false
-        else { seg.lost = seg.hold; seg.till = o.s; seg.early = { ...seg.keys }; seg.hold = {} }
+        const own = ns.some(n => seg.hold[n.f])
+        if (own && Object.keys(seg.keys).length >= 3) keep = false
+        else { if (!own) { seg.lost = seg.hold; seg.till = o.s; seg.early = { ...seg.keys } } seg.hold = {} } // geht er selbst gleich weiter, wandert die ganze Hand
       }
       if (keep) { ns.forEach(n => { seg.keys[n.f] = n.p }); seg.e = Math.max(seg.e, end); seg.idx.push(...all); return }
     }

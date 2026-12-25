@@ -20,7 +20,7 @@ Klavierlehrer im Browser: Fallnoten mit sichtbarer Hand, Lernpfad für Lagenwech
 | Datei | Inhalt |
 | --- | --- |
 | `src/fingering.js` | Fingersatz, Handlagen, Handtrennung |
-| `src/music.js` | MIDI- und MusicXML-Import, Kurzschrift, Begründungen |
+| `src/music.js` | MIDI- und MusicXML-Import, Kurzschrift, Tonnamen, Begründungen |
 | `src/player.js` | Fallnoten, Notenseiten, Klaviatur, Spulen, Übemodi, Auswertung |
 | `src/path.js`, `src/songs.js` | Lernpfad und Stücke |
 | `src/io.js` | Speicher, Klang, MIDI |
@@ -34,6 +34,7 @@ GitHub Pages liefert den Ordner `docs` aus dem Zweig `main` aus. Nach Änderunge
 
 - Regeln: Parncutt u. a. 1997, Balliauw u. a. 2017. Spannweiten-Tabellen aus [@ac-kit/media-piano-fingering](https://www.npmjs.com/package/@ac-kit/media-piano-fingering), BSD-3-Clause.
 - Zweites Modell: nach [PianoPlayer](https://github.com/marcomusy/pianoplayer) von Marco Musy, MIT.
+- Tonnamen (Dis oder Es): Verfahren ps13 nach David Meredith 2006. An 313.000 gedruckten Noten gemessen trifft es 98 %, bei schwarzen Tasten 96 %.
 - Schriften: Figtree und Bravura (Auszug), beide SIL Open Font License 1.1.
 
 Lizenztexte stehen in `LICENSES.txt`.

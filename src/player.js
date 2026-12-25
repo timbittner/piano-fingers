@@ -1,6 +1,6 @@
 // Der Spieler: Fallnoten, Klaviatur mit Hand, Handlagen, Übemodi, Auswertung.
 import { isBlack } from './fingering.js'
-import { noteName, moveLabel, barAt, barNo } from './music.js'
+import { noteName, keyName, moveLabel, barAt, barNo, barName, barSpan } from './music.js'
 import { db, save, tone, click, audio, midi, addTime } from './io.js'
 import { icon, esc } from './ui.js'
 
@@ -243,21 +243,21 @@ export function openPlayer(root, song, o) {
   const offBy = d => `${Math.round(Math.abs(d) * 1000)} ms zu ${d > 0 ? 'spät' : 'früh'}`
   /** Alle Fehler eines Durchlaufs im Tempo als Sätze: erst die Ursache, dann Takt für Takt. */
   function reasons() {
-    const list = [], name = p => noteName(p, S.names), left = run.extra.filter(e => e.k === 'wrong')
+    const list = [], name = n => noteName(n.p, S.names, n.acc), wrong = e => keyName(song, e.p, S.names), left = run.extra.filter(e => e.k === 'wrong')
     for (const i of [...run.miss].sort((a, b) => a - b)) {
       const n = song.notes[i], d = run.why.get(i)
-      if (d != null) { list.push([n.s, `${name(n.p)} ${offBy(d)}`]); continue }
+      if (d != null) { list.push([n.s, `${name(n)} ${offBy(d)}`]); continue }
       const k = left.reduce((b, e, j) => Math.abs(e.t - n.s) < 0.4 * st.rate && (b < 0 || Math.abs(e.t - n.s) < Math.abs(left[b].t - n.s)) ? j : b, -1)
-      list.push([n.s, k < 0 ? `${name(n.p)} nicht gespielt` : `${name(left.splice(k, 1)[0].p)} statt ${name(n.p)}`])
+      list.push([n.s, k < 0 ? `${name(n)} nicht gespielt` : `${wrong(left.splice(k, 1)[0])} statt ${name(n)}`])
     }
-    for (const e of left) list.push([e.t, `${name(e.p)} zu viel`])
-    for (const e of run.extra) if (e.k === 'twice') list.push([e.t, `${name(e.p)} doppelt`])
+    for (const e of left) list.push([e.t, `${wrong(e)} zu viel`])
+    for (const e of run.extra) if (e.k === 'twice') list.push([e.t, `${wrong(e)} doppelt`])
     const out = [], ds = [...run.why].filter(([i]) => run.miss.has(i)).map(x => x[1])
     for (const [w, a] of [['spät', ds.filter(d => d > 0)], ['früh', ds.filter(d => d < 0)]]) if (a.length) out.push(`${a.length === 1 ? 'Ein Ton war richtig, kam aber' : a.length + ' Töne waren richtig, kamen aber'} zu ${w}. Erlaubt sind ${WIN * 1000} ms neben dem Puls.`)
     const bars = new Map()
     for (const [s, l] of list.sort((a, b) => a[0] - b[0])) { const b = barAt(song, Math.max(st.a, s)); bars.set(b, [...(bars.get(b) || []), l]) }
     const top = [...bars].sort((a, b) => b[1].length - a[1].length).slice(0, 3).sort((a, b) => a[0] - b[0])
-    for (const [b, l] of top) out.push(`Takt ${barNo(song, b)}: ${l.slice(0, 4).join(', ')}${l.length > 4 ? ` und ${l.length - 4} weitere` : ''}.`)
+    for (const [b, l] of top) out.push(`${barName(song, b)}: ${l.slice(0, 4).join(', ')}${l.length > 4 ? ` und ${l.length - 4} weitere` : ''}.`)
     if (bars.size > 3) out.push(`Dazu Fehler in ${bars.size - 3} weiteren ${bars.size === 4 ? 'Takt' : 'Takten'}.`)
     return out
   }
@@ -290,7 +290,7 @@ export function openPlayer(root, song, o) {
     if (lag > (st.mode === 'warten' ? 0.35 : 0.05)) say.push(`An den Lagenwechseln kommst du im Schnitt ${Math.round(lag * 1000)} ms später als sonst. Übe dort den Griff, nicht das ganze Stück.`)
     if (Math.abs(off) > 0.05) say.push(off > 0 ? `Du bist insgesamt etwa ${Math.round(off * 1000)} ms hinter dem Puls.` : `Du bist insgesamt etwa ${Math.round(-off * 1000)} ms zu früh.`)
     if (st.mode === 'tempo') say.push(...reasons())
-    else if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song, +worst[0])}.`)
+    else if (worst) say.push(`Die meisten Fehler liegen ${barNo(song, +worst[0]) ? 'in' : 'im'} ${barName(song, +worst[0])}.`)
     if (!say.length && acc >= 0.95) say.push(st.mode === 'warten' ? 'Sauber. Jetzt im Tempo.' : st.rate < 1 ? 'Sauber. Du kannst schneller werden.' : 'Sauber gespielt.')
     if (run.cut && o.onResult) say.push('Du hast gespult. Für den Lernstand zählt nur ein Durchlauf am Stück.')
     // Der erste Knopf ist der empfohlene Schritt
@@ -313,13 +313,13 @@ export function openPlayer(root, song, o) {
     $('pl-staff').setAttribute('aria-pressed', !!S.staff)
     $('pl-play').innerHTML = st.play ? icon('pause') + '<span>Pause</span>' : icon('play') + '<span>Start</span>'
     $('pl-redo').style.visibility = run?.on ? '' : 'hidden' // Platz bleibt frei, damit nichts springt
-    const barsOf = `Takt ${barNo(song, barAt(song, st.a))} bis ${barNo(song, barAt(song, st.b - 0.05))}`
+    const barsOf = `Takt ${barSpan(song, barAt(song, st.a), barAt(song, st.b - 0.05), ' bis ')}`
     $('pl-sub').textContent = song.bars.length > 1 ? barsOf : song.by || ''
-    $('pl-secs').innerHTML = song.sections.length < 2 ? '' : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song.end - 0.01}">Ganz</button>` + song.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barNo(song, s.from)}${s.to > s.from ? '–' + barNo(song, s.to) : ''}</button>`).join('') + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon('loop')} Schleife</button>`
+    $('pl-secs').innerHTML = song.sections.length < 2 ? '' : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song.end - 0.01}">Ganz</button>` + song.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barSpan(song, s.from, s.to)}</button>`).join('') + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon('loop')} Schleife</button>`
     hint()
   }
   function hint() {
-    const n = barNo(song, barAt(song, t)), bar = n ? 'Takt ' + n : 'Auftakt', tip = o.onFinger && !S.dragged ? 'Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern.' : ''
+    const bar = barName(song, barAt(song, t)), tip = o.onFinger && !S.dragged ? 'Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern.' : ''
     const s = sc?.on || goal != null && st.play ? bar : st.play ? '' : goal != null ? `Weiter ab ${bar}.` : midi.state === 'bereit' ? tip : 'Kein Klavier verbunden. Du kannst die Tasten unten antippen.'
     if ($('pl-hint').textContent !== s) $('pl-hint').textContent = s
   }
@@ -710,8 +710,6 @@ export function openPlayer(root, song, o) {
   }
 
   // Notenseite: zeitgenau gesetzt, ohne Balken. Vorzeichen stehen direkt vor der Note. Der rote Strich wandert über die Seite, dann wird umgeblättert.
-  const flats = song.notes.filter(n => [3, 10].includes(n.p % 12)).length > song.notes.filter(n => [1, 6].includes(n.p % 12)).length
-  const SH = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]], FL = [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]]
   function staff() {
     if (cam == null) cam = pg[page()].x
     const c = nx, h = parseFloat(nv.style.height), sp = h / 19, ink = '#1b2a2d', paperCol = '#fbfaf6'
@@ -738,7 +736,7 @@ export function openPlayer(root, song, o) {
       const x = X0 + PAD + pg.at[n.i] - cam, f = open[pg.no[n.i]] ?? 0
       if (x > W + 20) break
       if (x < X0 - 20 || f < 0.05 && pg.at[n.i] < cam) continue // umgeblättert
-      const [st7, acc] = (flats ? FL : SH)[n.p % 12], d = (Math.floor(n.p / 12) - 1) * 7 + st7 + 7, y = lineY(d), q = n.q || (n.e - n.s) / song.beat, act = mine(n) || st.mode === 'hoeren'
+      const acc = n.acc, d = whites(n.p - acc), y = lineY(d), q = n.q || (n.e - n.s) / song.beat, act = mine(n) || st.mode === 'hoeren'
       c.globalAlpha = (act ? 1 : 0.35) * (0.35 + 0.65 * f); c.fillStyle = c.strokeStyle = run?.miss.has(n.i) ? COL.felt : n.s < old ? '#8a9698' : n.h === 'R' ? '#1b5f92' : '#9a560f'
       const w = sp * 1.18
       for (let l = 35; l <= 35 && d === 35; l++) c.fillRect(x - w * 0.4, lineY(35) - 0.5, w * 1.8, 1)

@@ -1,9 +1,40 @@
 // Notennamen, Kurzschrift, MIDI- und MusicXML-Import, Aufbereitung zum Übungsstück.
 import { fingerHand, positions, splitHands, schoolThumbs, isBlack } from './fingering.js'
 
-const DE = ['C', 'Cis', 'D', 'Es', 'E', 'F', 'Fis', 'G', 'As', 'A', 'B', 'H']
-const EN = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B']
-export const noteName = (p, names = 'de') => (names === 'de' ? DE : EN)[p % 12]
+const STEM = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'H' }
+const USUAL = [0, 1, 0, -1, 0, 0, 1, 0, -1, 0, -1, 0] // ohne Stück drumherum: Cis, Es, Fis, As, B
+/** Tonname. acc = Vorzeichen: 1 Kreuz, -1 Be, 0 keins. Ob eine Taste Dis oder Es heißt, entscheidet spell(). */
+export function noteName(p, names = 'de', acc = USUAL[p % 12]) {
+  const l = STEM[(p - acc) % 12]
+  if (names !== 'de') return (l === 'H' ? 'B' : l) + ['♭', '', '♯'][acc + 1]
+  return acc > 0 ? l + 'is' : acc < 0 ? { E: 'Es', A: 'As', H: 'B' }[l] || l + 'es' : l
+}
+
+// ---- Dis oder Es? ----
+// Verfahren ps13 nach Meredith 2006: Jeder Ton der Umgebung stimmt als möglicher Grundton ab, wie die Taste heißt.
+// Gerechnet wird im Quintenzirkel: C = 0, G = 1, F = -1. Ab 6 beginnen die Kreuze, ab -2 die Be.
+const FIFTHS = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5] // Halbtöne über dem Grundton als Quintschritte
+const sign = l => Math.floor((l + 1) / 7)
+/** Schreibt jedem Ton sein Vorzeichen acc an. notes nach Beginn sortiert. */
+export function spell(notes) {
+  const c0 = notes[0]?.p % 12, cnt = Array(12).fill(0)
+  let a = 0, b = 0
+  const at = notes.map((n, i) => {
+    while (b < Math.min(notes.length, i + 42)) cnt[notes[b++].p % 12]++
+    while (a < i - 10) cnt[notes[a++].p % 12]--
+    const votes = {}
+    cnt.forEach((k, c) => { if (k) { const l = FIFTHS[c0] - FIFTHS[(c0 - c + 12) % 12] + FIFTHS[(n.p - c) % 12]; votes[l] = (votes[l] || 0) + k } })
+    return +Object.keys(votes).reduce((x, y) => (votes[y] > votes[x] ? y : x))
+  })
+  // Jede Tonart gibt es mit Kreuzen und mit Been, etwa Cis- und Des-Dur. Es gilt, was weniger Vorzeichen braucht.
+  const cost = k => at.reduce((s, l) => s + Math.abs(sign(l + k)), 0), k = [0, -12, 12, -24, 24].reduce((x, y) => (cost(y) < cost(x) ? y : x))
+  notes.forEach((n, i) => { const v = sign(at[i] + k); n.acc = Math.abs(v) < 2 ? v : isBlack(n.p) ? Math.sign(v) : 0 }) // Doppelkreuze vereinfacht
+}
+/** Name einer Taste, die so nicht in den Noten steht: wie das Stück sie sonst schreibt. */
+export function keyName(song, p, names) {
+  const same = song.notes.find(n => n.p % 12 === p % 12), lean = Math.sign(song.notes.reduce((s, n) => s + n.acc, 0))
+  return noteName(p, names, same ? same.acc : isBlack(p) && lean ? lean : undefined)
+}
 
 // ---- Kurzschrift: "c4/1 d4/2:0.5 [c3/5 g3/1]:2 -:1 |"  Ton/Finger:Dauer in Vierteln ----
 const STEP = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, h: 11 }
@@ -220,6 +251,7 @@ export function prepare(raw, { size = 'M', user = {} } = {}) {
   if (!song.bars?.length) song.bars = [0]
   song.end = Math.max(song.end || 0, ...song.notes.map(n => n.e))
   song.hands = ['R', 'L'].filter(h => song.notes.some(n => n.h === h))
+  spell(song.notes)
   song.pos = {}
   song.notes.forEach((n, i) => { n.i = i; n.printed = n.lock || 0; if (user[i]) { n.lock = user[i]; n.mine = true } })
   for (const h of song.hands) {
@@ -252,6 +284,9 @@ function sections(song) {
   return out
 }
 export const barNo = (song, i) => i + (song.pick ? 0 : 1)
+export const barName = (song, i) => (barNo(song, i) ? `Takt ${barNo(song, i)}` : 'Auftakt')
+/** "1–4" für die Takte i bis j. Ein Auftakt zählt zum ersten Takt. */
+export const barSpan = (song, i, j, to = '–') => { const a = Math.max(1, barNo(song, i)), b = Math.max(1, barNo(song, j)); return a < b ? a + to + b : `${a}` }
 export const barAt = (song, t) => { let i = 0; while (i + 1 < song.bars.length && song.bars[i + 1] <= t + 0.02) i++; return i }
 
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`
@@ -260,7 +295,7 @@ export const moveLabel = m => !m ? '' : m.type === 'over' ? `${m.f} drüber` : m
 
 /** Ein bis zwei Sätze, warum diese Note diesen Finger hat. */
 export function why(song, i, names) {
-  const n = song.notes[i], P = song.pos[n.h][n.pos], nm = p => noteName(p, names), out = []
+  const n = song.notes[i], P = song.pos[n.h][n.pos], nm = noteName(n.p, names, n.acc), out = []
   if (n.mine) out.push(`Finger ${n.f} hast du selbst festgelegt.`)
   else if (n.printed) out.push(`Finger ${n.f} steht so in den Noten.`)
   const mv = P.move
@@ -274,7 +309,7 @@ export function why(song, i, names) {
     else if (mv.type === 'shift') out.push(`Die Hand rückt ${dir} nach und liegt danach wieder entspannt.`)
     else out.push(`Neue Lage: Die Hand wandert ${dir}.${mv.rest > 0.15 ? ` Zeit dafür ist da, vorher liegt eine Pause von ${mv.rest.toFixed(1).replace('.', ',')} s.` : ' Der letzte Ton davor darf dafür etwas kürzer sein.'}`)
     if (n.school === 1) out.push('Das entspricht dem Schulfingersatz dieser Tonleiter.')
-  } else if (!n.mine && !n.printed) out.push(P.notes.length > 1 ? `Finger ${n.f} liegt schon auf ${nm(n.p)}. Die Hand bleibt für ${P.notes.length} Töne in dieser Lage.` : `Finger ${n.f} erreicht ${nm(n.p)} hier am bequemsten.`)
+  } else if (!n.mine && !n.printed) out.push(P.notes.length > 1 ? `Finger ${n.f} liegt schon auf ${nm}. Die Hand bleibt für ${P.notes.length} Töne in dieser Lage.` : `Finger ${n.f} erreicht ${nm} hier am bequemsten.`)
   if (isBlack(n.p) && n.f > 1 && n.f < 5) out.push('Schwarze Taste, langer Finger: das passt zur Form der Hand.')
   if (isBlack(n.p) && n.f === 1) out.push('Der Daumen auf einer schwarzen Taste ist sonst zu vermeiden. Hier wäre jede andere Lösung unbequemer.')
   return out.join(' ')

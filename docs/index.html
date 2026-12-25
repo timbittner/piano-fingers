@@ -801,7 +801,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (g === n.f) return x === y;
       if (x === y) return false;
       const { k, d } = reach(hand, { x, f: g }, { x: y, f: n.f }), s = S2[k];
-      return d >= Math.max(1, s[1]) && d <= s[4];
+      return d >= Math.max(1, s[1]) && (d <= s[4] || Math.abs(p - n.p) === 2);
     };
     const fits = (keys, ns) => ns.every((n) => Object.entries(keys).every(([g, p]) => pair(+g, p, n)));
     sl.forEach((o, si) => {
@@ -810,11 +810,14 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (seg && fits(seg.keys, ns)) {
         let keep2 = true;
         if (!fits(seg.hold, ns)) {
-          if (Object.keys(seg.keys).length >= 3 && ns.some((n) => seg.hold[n.f])) keep2 = false;
+          const own = ns.some((n) => seg.hold[n.f]);
+          if (own && Object.keys(seg.keys).length >= 3) keep2 = false;
           else {
-            seg.lost = seg.hold;
-            seg.till = o.s;
-            seg.early = { ...seg.keys };
+            if (!own) {
+              seg.lost = seg.hold;
+              seg.till = o.s;
+              seg.early = { ...seg.keys };
+            }
             seg.hold = {};
           }
         }
@@ -937,9 +940,40 @@ body.playing { overflow: hidden; background: var(--pet) }
   }
 
   // src/music.js
-  var DE = ["C", "Cis", "D", "Es", "E", "F", "Fis", "G", "As", "A", "B", "H"];
-  var EN = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
-  var noteName = (p, names = "de") => (names === "de" ? DE : EN)[p % 12];
+  var STEM = { 0: "C", 2: "D", 4: "E", 5: "F", 7: "G", 9: "A", 11: "H" };
+  var USUAL = [0, 1, 0, -1, 0, 0, 1, 0, -1, 0, -1, 0];
+  function noteName(p, names = "de", acc = USUAL[p % 12]) {
+    const l = STEM[(p - acc) % 12];
+    if (names !== "de") return (l === "H" ? "B" : l) + ["♭", "", "♯"][acc + 1];
+    return acc > 0 ? l + "is" : acc < 0 ? { E: "Es", A: "As", H: "B" }[l] || l + "es" : l;
+  }
+  var FIFTHS = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5];
+  var sign = (l) => Math.floor((l + 1) / 7);
+  function spell(notes) {
+    const c0 = notes[0]?.p % 12, cnt = Array(12).fill(0);
+    let a = 0, b = 0;
+    const at = notes.map((n, i) => {
+      while (b < Math.min(notes.length, i + 42)) cnt[notes[b++].p % 12]++;
+      while (a < i - 10) cnt[notes[a++].p % 12]--;
+      const votes = {};
+      cnt.forEach((k2, c) => {
+        if (k2) {
+          const l = FIFTHS[c0] - FIFTHS[(c0 - c + 12) % 12] + FIFTHS[(n.p - c) % 12];
+          votes[l] = (votes[l] || 0) + k2;
+        }
+      });
+      return +Object.keys(votes).reduce((x, y) => votes[y] > votes[x] ? y : x);
+    });
+    const cost = (k2) => at.reduce((s, l) => s + Math.abs(sign(l + k2)), 0), k = [0, -12, 12, -24, 24].reduce((x, y) => cost(y) < cost(x) ? y : x);
+    notes.forEach((n, i) => {
+      const v = sign(at[i] + k);
+      n.acc = Math.abs(v) < 2 ? v : isBlack(n.p) ? Math.sign(v) : 0;
+    });
+  }
+  function keyName(song2, p, names) {
+    const same = song2.notes.find((n) => n.p % 12 === p % 12), lean = Math.sign(song2.notes.reduce((s, n) => s + n.acc, 0));
+    return noteName(p, names, same ? same.acc : isBlack(p) && lean ? lean : void 0);
+  }
   var STEP = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, h: 11 };
   function parsePitch(t) {
     const m = /^([a-h])(#|b)?(-?\d)$/.exec(t);
@@ -1196,6 +1230,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     if (!song2.bars?.length) song2.bars = [0];
     song2.end = Math.max(song2.end || 0, ...song2.notes.map((n) => n.e));
     song2.hands = ["R", "L"].filter((h) => song2.notes.some((n) => n.h === h));
+    spell(song2.notes);
     song2.pos = {};
     song2.notes.forEach((n, i) => {
       n.i = i;
@@ -1241,6 +1276,11 @@ body.playing { overflow: hidden; background: var(--pet) }
     return out;
   }
   var barNo = (song2, i) => i + (song2.pick ? 0 : 1);
+  var barName = (song2, i) => barNo(song2, i) ? `Takt ${barNo(song2, i)}` : "Auftakt";
+  var barSpan = (song2, i, j, to = "–") => {
+    const a = Math.max(1, barNo(song2, i)), b = Math.max(1, barNo(song2, j));
+    return a < b ? a + to + b : `${a}`;
+  };
   var barAt = (song2, t) => {
     let i = 0;
     while (i + 1 < song2.bars.length && song2.bars[i + 1] <= t + 0.02) i++;
@@ -1250,7 +1290,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   var MOVE = { under: "Daumen unter", over: "drüber", shift: "Hand rückt", stretch: "Strecken", close: "Zusammenziehen", jump: "Hand versetzen", swap: "Fingerwechsel" };
   var moveLabel = (m) => !m ? "" : m.type === "over" ? `${m.f} drüber` : m.hold ? `${MOVE[m.type]}, ${m.hold} bleibt` : MOVE[m.type];
   function why(song2, i, names) {
-    const n = song2.notes[i], P2 = song2.pos[n.h][n.pos], nm = (p) => noteName(p, names), out = [];
+    const n = song2.notes[i], P2 = song2.pos[n.h][n.pos], nm = noteName(n.p, names, n.acc), out = [];
     if (n.mine) out.push(`Finger ${n.f} hast du selbst festgelegt.`);
     else if (n.printed) out.push(`Finger ${n.f} steht so in den Noten.`);
     const mv = P2.move;
@@ -1264,7 +1304,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       else if (mv.type === "shift") out.push(`Die Hand rückt ${dir} nach und liegt danach wieder entspannt.`);
       else out.push(`Neue Lage: Die Hand wandert ${dir}.${mv.rest > 0.15 ? ` Zeit dafür ist da, vorher liegt eine Pause von ${mv.rest.toFixed(1).replace(".", ",")} s.` : " Der letzte Ton davor darf dafür etwas kürzer sein."}`);
       if (n.school === 1) out.push("Das entspricht dem Schulfingersatz dieser Tonleiter.");
-    } else if (!n.mine && !n.printed) out.push(P2.notes.length > 1 ? `Finger ${n.f} liegt schon auf ${nm(n.p)}. Die Hand bleibt für ${P2.notes.length} Töne in dieser Lage.` : `Finger ${n.f} erreicht ${nm(n.p)} hier am bequemsten.`);
+    } else if (!n.mine && !n.printed) out.push(P2.notes.length > 1 ? `Finger ${n.f} liegt schon auf ${nm}. Die Hand bleibt für ${P2.notes.length} Töne in dieser Lage.` : `Finger ${n.f} erreicht ${nm} hier am bequemsten.`);
     if (isBlack(n.p) && n.f > 1 && n.f < 5) out.push("Schwarze Taste, langer Finger: das passt zur Form der Hand.");
     if (isBlack(n.p) && n.f === 1) out.push("Der Daumen auf einer schwarzen Taste ist sonst zu vermeiden. Hier wäre jede andere Lösung unbequemer.");
     return out.join(" ");
@@ -1845,18 +1885,18 @@ body.playing { overflow: hidden; background: var(--pet) }
     }
     const offBy = (d) => `${Math.round(Math.abs(d) * 1e3)} ms zu ${d > 0 ? "spät" : "früh"}`;
     function reasons() {
-      const list = [], name = (p) => noteName(p, S2.names), left = run.extra.filter((e) => e.k === "wrong");
+      const list = [], name = (n) => noteName(n.p, S2.names, n.acc), wrong = (e) => keyName(song2, e.p, S2.names), left = run.extra.filter((e) => e.k === "wrong");
       for (const i of [...run.miss].sort((a, b) => a - b)) {
         const n = song2.notes[i], d = run.why.get(i);
         if (d != null) {
-          list.push([n.s, `${name(n.p)} ${offBy(d)}`]);
+          list.push([n.s, `${name(n)} ${offBy(d)}`]);
           continue;
         }
         const k = left.reduce((b, e, j) => Math.abs(e.t - n.s) < 0.4 * st.rate && (b < 0 || Math.abs(e.t - n.s) < Math.abs(left[b].t - n.s)) ? j : b, -1);
-        list.push([n.s, k < 0 ? `${name(n.p)} nicht gespielt` : `${name(left.splice(k, 1)[0].p)} statt ${name(n.p)}`]);
+        list.push([n.s, k < 0 ? `${name(n)} nicht gespielt` : `${wrong(left.splice(k, 1)[0])} statt ${name(n)}`]);
       }
-      for (const e of left) list.push([e.t, `${name(e.p)} zu viel`]);
-      for (const e of run.extra) if (e.k === "twice") list.push([e.t, `${name(e.p)} doppelt`]);
+      for (const e of left) list.push([e.t, `${wrong(e)} zu viel`]);
+      for (const e of run.extra) if (e.k === "twice") list.push([e.t, `${wrong(e)} doppelt`]);
       const out = [], ds = [...run.why].filter(([i]) => run.miss.has(i)).map((x) => x[1]);
       for (const [w, a] of [["spät", ds.filter((d) => d > 0)], ["früh", ds.filter((d) => d < 0)]]) if (a.length) out.push(`${a.length === 1 ? "Ein Ton war richtig, kam aber" : a.length + " Töne waren richtig, kamen aber"} zu ${w}. Erlaubt sind ${WIN * 1e3} ms neben dem Puls.`);
       const bars = /* @__PURE__ */ new Map();
@@ -1865,7 +1905,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         bars.set(b, [...bars.get(b) || [], l]);
       }
       const top = [...bars].sort((a, b) => b[1].length - a[1].length).slice(0, 3).sort((a, b) => a[0] - b[0]);
-      for (const [b, l] of top) out.push(`Takt ${barNo(song2, b)}: ${l.slice(0, 4).join(", ")}${l.length > 4 ? ` und ${l.length - 4} weitere` : ""}.`);
+      for (const [b, l] of top) out.push(`${barName(song2, b)}: ${l.slice(0, 4).join(", ")}${l.length > 4 ? ` und ${l.length - 4} weitere` : ""}.`);
       if (bars.size > 3) out.push(`Dazu Fehler in ${bars.size - 3} weiteren ${bars.size === 4 ? "Takt" : "Takten"}.`);
       return out;
     }
@@ -1922,7 +1962,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (lag > (st.mode === "warten" ? 0.35 : 0.05)) say.push(`An den Lagenwechseln kommst du im Schnitt ${Math.round(lag * 1e3)} ms später als sonst. Übe dort den Griff, nicht das ganze Stück.`);
       if (Math.abs(off) > 0.05) say.push(off > 0 ? `Du bist insgesamt etwa ${Math.round(off * 1e3)} ms hinter dem Puls.` : `Du bist insgesamt etwa ${Math.round(-off * 1e3)} ms zu früh.`);
       if (st.mode === "tempo") say.push(...reasons());
-      else if (worst) say.push(`Die meisten Fehler liegen in Takt ${barNo(song2, +worst[0])}.`);
+      else if (worst) say.push(`Die meisten Fehler liegen ${barNo(song2, +worst[0]) ? "in" : "im"} ${barName(song2, +worst[0])}.`);
       if (!say.length && acc >= 0.95) say.push(st.mode === "warten" ? "Sauber. Jetzt im Tempo." : st.rate < 1 ? "Sauber. Du kannst schneller werden." : "Sauber gespielt.");
       if (run.cut && o.onResult) say.push("Du hast gespult. Für den Lernstand zählt nur ein Durchlauf am Stück.");
       follow = go2;
@@ -1948,13 +1988,13 @@ body.playing { overflow: hidden; background: var(--pet) }
       $("pl-staff").setAttribute("aria-pressed", !!S2.staff);
       $("pl-play").innerHTML = st.play ? icon("pause") + "<span>Pause</span>" : icon("play") + "<span>Start</span>";
       $("pl-redo").style.visibility = run?.on ? "" : "hidden";
-      const barsOf = `Takt ${barNo(song2, barAt(song2, st.a))} bis ${barNo(song2, barAt(song2, st.b - 0.05))}`;
+      const barsOf = `Takt ${barSpan(song2, barAt(song2, st.a), barAt(song2, st.b - 0.05), " bis ")}`;
       $("pl-sub").textContent = song2.bars.length > 1 ? barsOf : song2.by || "";
-      $("pl-secs").innerHTML = song2.sections.length < 2 ? "" : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song2.end - 0.01}">Ganz</button>` + song2.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barNo(song2, s.from)}${s.to > s.from ? "–" + barNo(song2, s.to) : ""}</button>`).join("") + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon("loop")} Schleife</button>`;
+      $("pl-secs").innerHTML = song2.sections.length < 2 ? "" : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song2.end - 0.01}">Ganz</button>` + song2.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barSpan(song2, s.from, s.to)}</button>`).join("") + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon("loop")} Schleife</button>`;
       hint();
     }
     function hint() {
-      const n = barNo(song2, barAt(song2, t)), bar2 = n ? "Takt " + n : "Auftakt", tip = o.onFinger && !S2.dragged ? "Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern." : "";
+      const bar2 = barName(song2, barAt(song2, t)), tip = o.onFinger && !S2.dragged ? "Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern." : "";
       const s = sc?.on || goal2 != null && st.play ? bar2 : st.play ? "" : goal2 != null ? `Weiter ab ${bar2}.` : midi.state === "bereit" ? tip : "Kein Klavier verbunden. Du kannst die Tasten unten antippen.";
       if ($("pl-hint").textContent !== s) $("pl-hint").textContent = s;
     }
@@ -2641,8 +2681,6 @@ body.playing { overflow: hidden; background: var(--pet) }
         cx.fillText(f, p.x, p.y + 1);
       }
     }
-    const flats = song2.notes.filter((n) => [3, 10].includes(n.p % 12)).length > song2.notes.filter((n) => [1, 6].includes(n.p % 12)).length;
-    const SH = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]], FL = [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]];
     function staff() {
       if (cam == null) cam = pg[page()].x;
       const c = nx, h = parseFloat(nv.style.height), sp = h / 19, ink = "#1b2a2d", paperCol = "#fbfaf6";
@@ -2694,7 +2732,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         const x = X0 + PAD + pg.at[n.i] - cam, f = open[pg.no[n.i]] ?? 0;
         if (x > W + 20) break;
         if (x < X0 - 20 || f < 0.05 && pg.at[n.i] < cam) continue;
-        const [st7, acc] = (flats ? FL : SH)[n.p % 12], d = (Math.floor(n.p / 12) - 1) * 7 + st7 + 7, y = lineY(d), q = n.q || (n.e - n.s) / song2.beat, act2 = mine(n) || st.mode === "hoeren";
+        const acc = n.acc, d = whites(n.p - acc), y = lineY(d), q = n.q || (n.e - n.s) / song2.beat, act2 = mine(n) || st.mode === "hoeren";
         c.globalAlpha = (act2 ? 1 : 0.35) * (0.35 + 0.65 * f);
         c.fillStyle = c.strokeStyle = run?.miss.has(n.i) ? COL.felt : n.s < old ? "#8a9698" : n.h === "R" ? "#1b5f92" : "#9a560f";
         const w = sp * 1.18;
@@ -2846,10 +2884,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     const h = (t) => [...t + day()].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7);
     return out.sort((a, b) => h(a.k) - h(b.k)).slice(0, 5);
   }
-  var secName = (s, i) => {
-    const q = s.sections[i];
-    return q.from === q.to ? `Takt ${barNo(s, q.from)}` : `Takt ${barNo(s, q.from)} bis ${barNo(s, q.to)}`;
-  };
+  var secName = (s, i) => `Takt ${barSpan(s, s.sections[i].from, s.sections[i].to, " bis ")}`;
   function currentSong() {
     const id = db().set.lastSong || "ode", s = song(id);
     return s ? { id, s, n: nextCell(s, id) } : { id: "ode", s: song("ode"), n: nextCell(song("ode"), "ode") };
@@ -2868,7 +2903,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 25.12.2026, 07:51 (9e48072)</footer>`;
+  <footer class="wrap ver">Version 25.12.2026, 22:47 (5aef8a0)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();
@@ -2931,7 +2966,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   function songPage(id) {
     const s = song(id), st = stepsOf(s), nc = nextCell(s, id), mv = (h) => s.pos[h].length - 1;
     return `<section class="wrap"><a class="up" href="#stuecke">${icon("back")} Stücke</a><h1>${esc(s.title)}</h1><p class="lead">${esc(s.by || "")}</p>
-  <p>${s.bars.length} Takte, ${s.bpm} Schläge pro Minute. ${s.hands.map((h) => `${handName(h)} ${mv(h)} ${mv(h) === 1 ? "Lagenwechsel" : "Lagenwechsel"}`).join(", ")}.</p>
+  <p>${s.bars.length - (s.pick || 0)} Takte, ${s.bpm} Schläge pro Minute. ${s.hands.map((h) => `${handName(h)} ${mv(h)} ${mv(h) === 1 ? "Lagenwechsel" : "Lagenwechsel"}`).join(", ")}.</p>
   <div class="acts"><button class="go big" ${nc ? `data-a="cell" data-id="${esc(id)}" data-i="${nc[0]}" data-k="${nc[1]}"` : `data-a="whole" data-id="${esc(id)}" data-m="tempo"`}>${icon("play")}<span>${nc ? `Weiter: ${secName(s, nc[0])}, ${st.find((x) => x[0] === nc[1])[1]}` : "Ganz im Tempo"}</span></button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="warten">Ganz durchgehen</button><button class="tb" data-a="fs" data-id="${esc(id)}">Fingersatz ändern</button></div>
   <h2>Übeweg</h2><p class="mut">Ein Abschnitt nach dem anderen, von links nach rechts. Du kannst jedes Feld direkt antippen.</p>
   <div class="scroll"><table class="way"><thead><tr><th scope="col">Abschnitt</th>${st.map((x) => `<th scope="col">${x[1]}</th>`).join("")}</tr></thead><tbody>${s.sections.map((q, i) => `<tr><th scope="row">${secName(s, i)}</th>${st.map((x) => {
@@ -3021,7 +3056,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     });
     for (const n of ns) {
       const x = X(n.s), w = Math.max(20, X(n.e) - x - 2), h = Math.max(20, rh), y = Y(n.p) + rh / 2 - h / 2;
-      g += `<g class="nt ${n.h}${n.i === V.fs.note ? " sel" : ""}${n.f !== n.f2 && !n.printed ? " two" : ""}" data-a="note" data-n="${n.i}" tabindex="0" role="button" aria-label="${noteName(n.p, S().names)}, Finger ${n.f}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><text x="${x + 10.5}" y="${y + h / 2 + 5.5}">${n.f}</text></g>`;
+      g += `<g class="nt ${n.h}${n.i === V.fs.note ? " sel" : ""}${n.f !== n.f2 && !n.printed ? " two" : ""}" data-a="note" data-n="${n.i}" tabindex="0" role="button" aria-label="${noteName(n.p, S().names, n.acc)}, Finger ${n.f}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><text x="${x + 10.5}" y="${y + h / 2 + 5.5}">${n.f}</text></g>`;
     }
     return `<svg viewBox="0 0 ${W} ${H + 4}" style="min-width:${Math.min(W, 1400) * 0.7}px" class="rollsvg">${g}</svg>`;
   }
@@ -3029,7 +3064,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     const n = s.notes[i], ns = s.notes.filter((x) => x.h === n.h), P2 = s.pos[n.h][n.pos], nx = s.pos[n.h][n.pos + 1], k = ns.indexOf(n);
     const alt = alternatives(ns.map((x) => ({ ...x, lock: x.i === i ? 0 : x.lock })), ns.map((x) => x.f), k, n.h, S().size), ks = Object.values(P2.full);
     const word = (e) => e < 0.4 ? "gleich gut" : e < 4 ? "geht auch" : e < 12 ? "umständlich" : "kaum spielbar";
-    return `<div class="detail two"><div><h2>${noteName(n.p, S().names)} mit Finger ${n.f}</h2><p>${esc(why(s, i, S().names))}</p>${n.f2 !== n.f && !n.printed && !n.mine ? `<p class="mut">Das zweite Rechenmodell nähme hier Finger ${n.f2}. Beides kann richtig sein, nimm das Bequemere.</p>` : ""}
+    return `<div class="detail two"><div><h2>${noteName(n.p, S().names, n.acc)} mit Finger ${n.f}</h2><p>${esc(why(s, i, S().names))}</p>${n.f2 !== n.f && !n.printed && !n.mine ? `<p class="mut">Das zweite Rechenmodell nähme hier Finger ${n.f2}. Beides kann richtig sein, nimm das Bequemere.</p>` : ""}
   <div class="fing alt" role="group" aria-label="Finger festlegen">${[1, 2, 3, 4, 5].map((f) => {
       const a = alt.find((x) => x.f === f);
       return `<button data-a="setf" data-n="${i}" data-f="${f}" aria-pressed="${n.f === f}"><b>${f}</b><small>${n.f === f ? n.mine ? "deine Wahl" : "gewählt" : word(a.extra)}</small></button>`;

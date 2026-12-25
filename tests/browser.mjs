@@ -351,7 +351,19 @@ async function beat() {
   await p.click('[data-sec="1"]'); await p.evaluate(() => { window.__k.length = 0 }); await p.click('#pl-play'); const a = await p.evaluate(() => window.__player.st.a); await until(a + 2.5 * e); await heard(Math.round(a / e) - 6, 'Zweiter Abschnitt: genug Zeit, die Hände zu holen')
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat }
+// Beschriftung: „Für Elise“ hat Dis und Gis, nicht Es und As, und beginnt mit einem Auftakt statt mit Takt 0
+async function labels() {
+  const p = await page(); await p.goto(url + '#stueck-elise'); let t = await p.textContent('main')
+  ok(/8 Takte/.test(t) && /Takt 1 bis 4/.test(t) && !/Takt 0/.test(t), 'Der Auftakt zählt nicht als Takt 0')
+  await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player'); ok(/Ganz1–45–8/.test(await p.textContent('#pl-secs')), 'Abschnitte heißen 1–4 und 5–8', await p.textContent('#pl-secs'))
+  await p.click('[data-sec="0"]'); await p.click('#pl-play'); await p.waitForTimeout(700); await p.evaluate(() => { for (let i = 0; i < 2; i++) { key(61); key(61, false) } }); await wait(p)
+  t = await p.textContent('.result'); ok(/liegen im Auftakt\./.test(t), 'Fehler im Auftakt heißen auch so', t)
+  await p.click('.result >> text=Nochmal'); await p.click('[data-mode=tempo]'); await p.click('[data-rate="1"]'); await p.click('#pl-play'); await p.waitForSelector('.result', { timeout: 30000 })
+  t = await p.textContent('.result'); ok(/Gis nicht gespielt/.test(t) && !/\b(As|Es)\b/.test(t), 'Auswertung nennt Gis, nicht As', t); await p.click('.result >> text=Fertig')
+  await p.goto(url + '#fingersatz'); await p.selectOption('#fs-song', 'elise'); await p.click('.nt >> nth=1'); t = await p.textContent('.detail h2'); ok(/^Dis mit Finger/.test(t), 'Werkstatt nennt Dis, nicht Es', t)
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
