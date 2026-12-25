@@ -301,8 +301,8 @@ export function openPlayer(root, song, o) {
     ui()
   }
   const pct = x => Math.round(x * 100) + ' %'
-  let tt
-  function toast(m) { $('pl-hint').textContent = m; clearTimeout(tt); tt = setTimeout(() => { if (!dead) ui() }, 2600) }
+  let tt = 0 // läuft, solange eine Meldung steht
+  function toast(m) { $('pl-hint').textContent = m; clearTimeout(tt); tt = setTimeout(() => { tt = 0; if (!dead) ui() }, 2600) }
 
   // ---- Bedienung ----
   function ui() {
@@ -319,6 +319,7 @@ export function openPlayer(root, song, o) {
     hint()
   }
   function hint() {
+    if (tt) return
     const bar = barName(song, barAt(song, t)), tip = o.onFinger && !S.dragged ? 'Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern.' : ''
     const s = sc?.on || goal != null && st.play ? bar : st.play ? '' : goal != null ? `Weiter ab ${bar}.` : midi.state === 'bereit' ? tip : 'Kein Klavier verbunden. Du kannst die Tasten unten antippen.'
     if ($('pl-hint').textContent !== s) $('pl-hint').textContent = s
@@ -488,7 +489,7 @@ export function openPlayer(root, song, o) {
     if (!sc.on) {
       if (Math.abs(p - sc.p) < 8) return
       Object.assign(sc, { on: true, p: sc.p + 8 * Math.sign(p - sc.p), was: [t, gi], t: tv, k: page(), cam, x: lineX() })
-      slip = 0; clearTimeout(tt); $('pl-res').innerHTML = ''; refreshNeed(); hint()
+      slip = 0; clearTimeout(tt); tt = 0; $('pl-res').innerHTML = ''; refreshNeed(); hint()
     }
     const d = p - sc.p
     if (sc.what === 'band') place(soft(sc.t + d * look / (H - kh), Math.min(sc.t, stops[0]), Math.max(sc.t, stops.at(-1))))

@@ -21,6 +21,11 @@ async function page(o = {}, midi = true) {
   p.pic = async n => { if (shot) await p.screenshot({ path: `${shot}/${n}.png` }) }
   return p
 }
+// Der Browser schreibt localStorage verzögert. Wer sofort neu lädt, findet unter Last manchmal noch den alten Stand vor.
+const reload = async p => { await p.waitForTimeout(300); await p.reload() }
+// Lernstand unterschieben: Das Skript läuft erst in der neuen Seite, aber vor der App. So kommt er immer an.
+let seeds = 0
+const seed = async (p, o) => { await p.addInitScript(([k, t]) => { if (!localStorage[k]) { localStorage[k] = 1; localStorage['klavier.v1'] = t } }, ['test' + ++seeds, JSON.stringify({ set: {}, items: {}, songs: {}, fing: {}, days: {}, ...o })]); await p.reload() }
 // Roboter: spielt im Tempo-Modus jede fällige Note
 const robot = (p, skip = 0) => p.evaluate(skip => new Promise(res => {
   let n = 0; const seen = new Set()
@@ -78,7 +83,7 @@ async function workshop() {
   const f = await p.textContent('.nt >> nth=8 >> text'); const want = f === '4' ? 3 : 4
   await p.click(`[data-a=setf][data-f="${want}"]`)
   ok(await p.textContent('.nt >> nth=8 >> text') === String(want), 'Eigener Finger bleibt stehen, Rest neu berechnet')
-  await p.reload(); await p.selectOption('#fs-song', 'menuett')
+  await reload(p); await p.selectOption('#fs-song', 'menuett')
   ok(await p.textContent('.nt >> nth=8 >> text') === String(want), 'Eigener Finger überlebt Neuladen')
   await p.goto(url + '#lektion-d1'); await p.click('.fing button >> nth=2'); ok(await p.locator('text=Nicht ganz').count() === 1, 'Frage: falsche Antwort'); await p.click('.fing button >> nth=0'); ok(await p.locator('text=Genau.').count() === 1, 'Frage: richtige Antwort'); await p.pic('frage')
   // Sicherung hin und zurück
@@ -119,7 +124,7 @@ async function small() {
 // Tagesziel in der Kopfzeile, und die Seite lässt sich nicht seitwärts schieben
 async function header() {
   const p = await page({ viewport: { width: 744, height: 1133 } }), txt = () => p.textContent('.goal span')
-  const played = async s => { await p.evaluate(s => { const d = new Date(), k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; localStorage['klavier.v1'] = JSON.stringify({ set: {}, items: {}, songs: {}, fing: {}, days: { [k]: s } }) }, s); await p.reload() }
+  const played = s => { const d = new Date(); return seed(p, { days: { [`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`]: s } }) }
   ok(/^0 \/ 15 min$/.test(await txt()), 'Tagesziel beginnt bei null', await txt())
   await played(360)
   for (const h of ['heute', 'pfad', 'stuecke', 'fingersatz']) { await p.goto(url + '#' + h); ok(await txt() === '6 / 15 min', `Tagesziel in der Kopfzeile: ${h}`); ok(await p.evaluate(() => { const n = document.querySelector('.top nav'); return n.scrollWidth <= n.clientWidth }), `Kopfzeile hat Platz: ${h}`) }
@@ -155,7 +160,7 @@ async function fingers() {
   let q = await at(i); await p.mouse.click(q.x, q.y); ok(await p.locator('#pl-pick').isVisible(), 'Antippen öffnet die Auswahl'); await p.pic('auswahl')
   await p.click('.pick .auto'); ok(await fing(i) === f0, 'Auto stellt den berechneten Finger her')
   q = await at(i); await p.mouse.click(q.x, q.y); await p.click(`.pick [data-pf="${f0 + dir}"]`); ok(await fing(i) === f0 + dir, 'Zahl antippen setzt den Finger')
-  await p.click('[data-p=exit]'); await p.reload(); await p.click('.way .now'); ok(await fing(i) === f0 + dir, 'Eigener Finger überlebt Neuladen')
+  await p.click('[data-p=exit]'); await reload(p); await p.click('.way .now'); ok(await fing(i) === f0 + dir, 'Eigener Finger überlebt Neuladen')
   // Linke Hand: Reihenfolge gespiegelt
   await p.click('[data-mode=hoeren]'); await p.waitForTimeout(200)
   const [l] = await vis('L'), l0 = await fing(l), ld = l0 > 1 ? 1 : -1
@@ -184,8 +189,8 @@ async function onward() {
     await p.goto(url + '#pfad')
     const all = await p.locator('.keys button').evaluateAll(a => a.map(x => x.dataset.l))
     // Alles bis auf die zwölfte Lektion geschafft
-    await p.evaluate(([ids, it]) => { const items = {}; for (const l of ids) for (let i = 0; i < 6; i++) items[`d:${l}:${i}`] = items[`z:${l}:${i}`] = it; localStorage['klavier.v1'] = JSON.stringify({ set: {}, items, songs: {}, fing: {}, days: {} }) }, [all.slice(0, 11), it])
-    await p.reload(); ok(await seen('.keys .now'), `${n}: Lernpfad zeigt die aktuelle Lektion`)
+    await seed(p, { items: Object.fromEntries(all.slice(0, 11).flatMap(l => [0, 1, 2, 3, 4, 5].flatMap(i => [[`d:${l}:${i}`, it], [`z:${l}:${i}`, it]]))) })
+    ok(await seen('.keys .now'), `${n}: Lernpfad zeigt die aktuelle Lektion`)
     await p.evaluate(() => scrollTo(0, 0)); await p.click('.keys .now'); await p.waitForSelector('.les'); ok(await p.evaluate(() => scrollY) === 0, `${n}: Lektion beginnt oben`)
     const id = all[11], z = await p.locator('.quiz.todo').count()
     for (let i = 0; i < z; i++) for (let f = 0; f < 5 && await p.locator('.quiz.todo').count() === z - i; f++) await p.locator('.quiz.todo').first().locator('.fing button').nth(f).click()
@@ -215,6 +220,7 @@ async function redo() {
   await p.click('#pl-redo'); const x = await s(); fresh(x, 'Knopf: von vorn'); ok(x.a > 0 && x.rep, 'Schleife und Abschnitt bleiben')
   await mess(); await p.keyboard.press('r'); fresh(await s(), 'Taste R: von vorn')
   await mess(); await p.click('#pl-play'); await p.click('#pl-redo'); fresh(await s(), 'Von vorn aus der Pause')
+  const w = wait(p); await p.waitForFunction(() => /getroffen/.test(document.getElementById('pl-hint').textContent)); await p.waitForTimeout(400); ok(/^\d+ % getroffen\.$/.test(await p.textContent('#pl-hint')), 'Schleife: Nach jedem Durchlauf steht kurz da, wie er lief', await p.textContent('#pl-hint')); await p.click('[data-p=repeat]'); await w
   await p.click('[data-p=exit]')
   await p.click('[aria-label=Einstellungen]'); await p.click('[data-a=learn]'); await p.evaluate(() => { key(21); key(21, false) }); await p.click('text=Schließen')
   await p.click('text=Ganz durchgehen'); await p.evaluate(() => key(21)); await mess()

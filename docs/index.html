@@ -1972,11 +1972,12 @@ body.playing { overflow: hidden; background: var(--pet) }
       ui();
     }
     const pct = (x) => Math.round(x * 100) + " %";
-    let tt;
+    let tt = 0;
     function toast(m) {
       $("pl-hint").textContent = m;
       clearTimeout(tt);
       tt = setTimeout(() => {
+        tt = 0;
         if (!dead) ui();
       }, 2600);
     }
@@ -1994,6 +1995,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       hint();
     }
     function hint() {
+      if (tt) return;
       const bar2 = barName(song2, barAt(song2, t)), tip = o.onFinger && !S2.dragged ? "Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern." : "";
       const s = sc?.on || goal2 != null && st.play ? bar2 : st.play ? "" : goal2 != null ? `Weiter ab ${bar2}.` : midi.state === "bereit" ? tip : "Kein Klavier verbunden. Du kannst die Tasten unten antippen.";
       if ($("pl-hint").textContent !== s) $("pl-hint").textContent = s;
@@ -2304,6 +2306,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         Object.assign(sc, { on: true, p: sc.p + 8 * Math.sign(p - sc.p), was: [t, gi], t: tv, k: page(), cam, x: lineX() });
         slip = 0;
         clearTimeout(tt);
+        tt = 0;
         $("pl-res").innerHTML = "";
         refreshNeed();
         hint();
@@ -2903,7 +2906,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 25.12.2026, 22:47 (5aef8a0)</footer>`;
+  <footer class="wrap ver">Version 26.12.2026, 00:10 (54c799d)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();
