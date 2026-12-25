@@ -7,6 +7,7 @@ Klavierlehrer im Browser: Fallnoten mit sichtbarer Hand, Lernpfad für Lagenwech
 - **iPad:** <https://timbittner.github.io/piano-fingers/> im Browser [MIDIWeb](https://midiweb.app/) öffnen. Safari kann kein Web-MIDI.
 - **Laptop:** dieselbe Adresse oder `docs/index.html` in Chrome oder Edge öffnen und MIDI erlauben.
 - **Ohne Klavier:** Tasten antippen oder die Buchstabenreihe A bis Ö spielen. Leertaste startet und pausiert, R beginnt von vorn.
+- **Spulen:** den Hintergrund zwischen den fallenden Balken anfassen und hoch- oder runterschieben. Oder oben „Noten“ einblenden: Wischen blättert eine Seite, Antippen setzt den roten Strich auf eine Note, ziehen lässt er sich auch. Für den Lernstand zählt nur ein Durchlauf am Stück.
 
 ## Entwickeln
 
@@ -20,7 +21,7 @@ Klavierlehrer im Browser: Fallnoten mit sichtbarer Hand, Lernpfad für Lagenwech
 | --- | --- |
 | `src/fingering.js` | Fingersatz, Handlagen, Handtrennung |
 | `src/music.js` | MIDI- und MusicXML-Import, Kurzschrift, Begründungen |
-| `src/player.js` | Fallnoten, Klaviatur, Übemodi, Auswertung |
+| `src/player.js` | Fallnoten, Notenseiten, Klaviatur, Spulen, Übemodi, Auswertung |
 | `src/path.js`, `src/songs.js` | Lernpfad und Stücke |
 | `src/io.js` | Speicher, Klang, MIDI |
 | `src/main.js`, `src/ui.js` | Ansichten |

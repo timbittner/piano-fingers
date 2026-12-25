@@ -27,7 +27,7 @@ const robot = (p, skip = 0) => p.evaluate(skip => new Promise(res => {
   const f = () => {
     const s = window.__player?.state
     if (!s || document.querySelector('.result')) return res(n)
-    for (const g of s.groups) for (const x of g.notes) if (!seen.has(x.i) && s.t >= x.s - 0.02) { seen.add(x.i); if (!skip || ++n % skip) { key(x.p); setTimeout(() => key(x.p, false), 60) } }
+    for (const g of s.groups) for (const x of g.notes) if (!seen.has(x.i) && x.s > s.run.from - 0.02 && s.t >= x.s - 0.02) { seen.add(x.i); if (!skip || ++n % skip) { key(x.p); setTimeout(() => key(x.p, false), 60) } }
     setTimeout(f, 8)
   }; f()
 }), skip)
@@ -178,7 +178,7 @@ async function fingers() {
 }
 // Weiterklicken in iPad-Größe: der nächste Schritt muss ohne Scrollen zu sehen sein
 async function onward() {
-  for (const [n, viewport] of [['quer', { width: 1180, height: 750 }], ['hoch', { width: 820, height: 1080 }]]) {
+  await Promise.all([['quer', { width: 1180, height: 750 }], ['hoch', { width: 820, height: 1080 }]].map(async ([n, viewport]) => {
     const p = await page({ viewport }), it = { n: 0, best: 1, last: '2026-01-01', due: '2099-01-01' }
     const seen = q => p.evaluate(q => { const e = document.querySelector(q), r = e?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= 60 && r.bottom <= innerHeight }, q)
     await p.goto(url + '#pfad')
@@ -201,7 +201,7 @@ async function onward() {
     await p.click('.next .go'); await p.waitForFunction(i => location.hash === '#lektion-' + i, all[12]); await p.waitForTimeout(60); ok(await p.evaluate(() => scrollY) === 0, `${n}: neue Lektion beginnt oben`); await p.pic('weiter-' + n)
     await p.click('.up'); await p.waitForSelector('.keys'); ok(await seen(`.keys [data-l="${all[12]}"]`), `${n}: zurück im Lernpfad bei derselben Lektion`)
     ok(!p.errs.length, `${n}: keine Skriptfehler`, p.errs.join(' | ')); await p.context().close()
-  }
+  }))
 }
 // Mitten im Durchlauf von vorn anfangen: Knopf, Taste R, Doppeldruck am Klavier
 async function redo() {
@@ -245,7 +245,97 @@ async function why() {
   const clean = await run({}); ok(/^100 %/.test(clean) && !/Takt/.test(clean), 'Ohne Fehler keine Fehlerliste', clean)
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { why, redo, flows, workshop, files, small, header, fingers, onward }
+// Finger auf dem Bildschirm mit eigener Uhr, damit ein Schnipser auch auf einem lahmen Rechner schnell ist.
+// pull zieht und lässt den Finger liegen, flick lässt mit Schwung los.
+async function finger(p) {
+  const c = await p.context().newCDPSession(p)
+  let at = 0
+  const send = (type, x, y, ms) => { at = ms ? at + ms : Date.now(); return c.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y }], timestamp: at / 1000 }) }
+  const move = async (x, y, dx, dy) => { for (let i = 1; i <= 6; i++) await send('touchMove', x + dx * i / 6, y + dy * i / 6, 16) }
+  const pull = async (x, y, dx, dy) => { await send('touchStart', x, y); await move(x, y, dx, dy); await p.waitForTimeout(120) }
+  return { send, move, pull, end: () => send('touchEnd'), flick: async (x, y, dx, dy) => { await send('touchStart', x, y); await move(x, y, dx, dy); await send('touchEnd', null, null, 8) }, tap: async (x, y) => { await send('touchStart', x, y); await send('touchEnd') } }
+}
+const state = p => p.evaluate(() => { const { t, gi, goal, page, pg, line, run, st, stops, groups, X } = window.__player.state; return { t, gi, goal, page, line, stops, play: st.play, from: run.from, cut: run.cut, hits: run.hit.size, miss: [...run.miss].map(i => window.__player.song.notes[i].s), a: pg.map(x => x.a), last: pg.map(x => x.last), x: window.__player.song.notes.map(n => X(n.s)), g: groups.map(g => g.s) } })
+const play = (p, n) => p.evaluate(async n => { for (let i = 0; i < n; i++) { const s = window.__player.state; for (const q of s.groups[s.gi].notes) { key(q.p); key(q.p, false) } await new Promise(r => setTimeout(r, 40)) } }, n)
+const near = (a, b, d) => Math.abs(a - b) <= d
+// Notenseite: Die Noten stehen, der rote Strich wandert, am Ende wird umgeblättert. Wischen, antippen, Strich ziehen.
+async function leaves() {
+  const p = await page(), f = await finger(p), s = () => state(p), hint = () => p.textContent('#pl-hint')
+  await p.goto(url + '#stueck-menuett'); await p.click('.acts >> text=Vorspielen'); await p.waitForSelector('.player'); await p.click('#pl-staff'); await p.waitForTimeout(150)
+  const n = await p.locator('#pl-notes').boundingBox(), y = n.y + 70, notes = await p.evaluate(() => window.__player.song.notes.map(n => n.s)), at = i => notes.findIndex(x => near(x, i, 0.01))
+  let a = await s(), b; ok(a.a.length === 4 && a.a.join() === (await p.evaluate(() => window.__player.song.sections.map(x => x.a))).join(), 'Jeder Abschnitt ist eine Notenseite', a.a.map(x => x.toFixed(2)).join(' '))
+  await p.click('#pl-play'); await p.waitForTimeout(1200); a = await s(); await p.waitForTimeout(500); b = await s()
+  ok(a.page === 0 && b.x.every((x, i) => near(x, a.x[i], 0.01)) && b.line > a.line + 30, 'Noten stehen, der Strich wandert', `${Math.round(a.line)} auf ${Math.round(b.line)}`)
+  await f.tap(a.x[at(a.last[0])] + 4, y); await p.waitForTimeout(60); b = await s(); ok(b.play && b.page === 0 && b.t >= a.last[0] - 0.05, 'Antippen springt zur Note und spielt weiter', b.t.toFixed(2))
+  await p.waitForFunction(() => window.__player.state.page === 1); b = await s(); ok(b.t > a.last[0] + 0.05 && near(b.t, a.a[1], 0.45), 'Umblättern am Seitenende', `${b.t.toFixed(2)} bei ${a.a[1].toFixed(2)}`)
+  await p.waitForTimeout(600); b = await s(); ok(b.line < 260 && near(b.x[at(a.a[1])], 70, 2), 'Neue Seite beginnt links, der Strich auch', Math.round(b.line)); await p.pic('seite-2')
+  await p.click('#pl-play'); const t = (await s()).t
+  // Wischen: die Seite hängt am Finger, danach steht der Strich am Seitenanfang
+  await f.pull(700, y, -300, 0); b = await s(); ok(near(b.x[at(a.a[2])], a.x[at(a.a[2])] - (a.x[at(a.a[1])] - 70) - 292, 3) && b.t === t, 'Beim Wischen folgt die Seite dem Finger'); await p.pic('seite-wischen'); await f.end(); await p.waitForTimeout(500)
+  b = await s(); ok(b.page === 2 && near(b.t, a.a[2], 0.01) && !b.play && /Weiter ab Takt 9/.test(await hint()), 'Nach links gewischt: nächste Seite, Strich am Anfang', await hint())
+  await f.flick(500, y, 90, 0); await p.waitForTimeout(500); b = await s(); ok(b.page === 1 && near(b.t, a.a[1], 0.01), 'Kurzer Schwung nach rechts: eine Seite zurück')
+  await f.pull(700, y, -60, 0); await f.end(); await p.waitForTimeout(400); b = await s(); ok(b.page === 1 && near(b.x[at(a.a[1])], 70, 1), 'Zu kurz gewischt: Seite springt zurück')
+  await f.pull(700, y, 0, 60); await f.end(); await p.waitForTimeout(100); ok((await s()).t === b.t, 'Senkrecht über die Noten gewischt: nichts passiert')
+  // Strich ziehen: folgt dem Finger über die Seite und rastet auf der nächsten Note ein
+  await f.pull(b.line, y, 330, 0); let c = await s(); ok(c.page === 1 && near(c.line - b.line, 322, 3), 'Der rote Strich folgt dem Finger', `${Math.round(c.line - b.line)} px`); await p.pic('strich'); await f.end(); await p.waitForTimeout(400)
+  c = await s(); ok(c.stops.some(x => near(x, c.t, 0.001)) && c.goal === c.t && c.page === 1, 'Losgelassen: rastet auf einer Note ein', c.t.toFixed(2))
+  await f.pull(c.line, y, 900, 0); await f.end(); await p.waitForTimeout(400); c = await s(); ok(c.page === 1 && near(c.t, a.last[1], 0.01), 'Der Strich bleibt auf seiner Seite')
+  await p.click('#pl-play'); await p.waitForFunction(() => window.__player.state.page === 2); await p.click('#pl-play'); await p.waitForTimeout(100); ok((await s()).page === 2, 'Pause beim Umblättern: die neue Seite bleibt liegen')
+  // Während das Blatt noch gleitet, gilt die Note, die beim Aufsetzen unter dem Finger lag
+  await p.evaluate(() => { const nv = document.querySelector('#pl-notes'), r = nv.getBoundingClientRect(), g = window.__player.state, i = window.__player.song.notes.findIndex(n => n.s > g.pg[2].a - 0.01) + 6, send = (t, clientX) => nv.dispatchEvent(new PointerEvent(t, { pointerId: 98, isPrimary: true, clientX, clientY: r.top + 70 })); nv.setPointerCapture = () => {}
+    send('pointerdown', 700); send('pointermove', 500); send('pointercancel', 500); const x = g.X(window.__player.song.notes[i].s) + 4; send('pointerdown', x); setTimeout(() => { send('pointerup', x); delete nv.setPointerCapture }, 250) })
+  await p.waitForTimeout(500); c = await s(); ok(near(c.t, notes[at(a.a[2]) + 6], 0.01), 'Antippen in der Bewegung trifft die berührte Note', `${c.t.toFixed(2)} statt ${notes[at(a.a[2]) + 6].toFixed(2)}`)
+  // Kommt das Loslassen eines Fingers nie an, hängt danach nichts
+  await p.evaluate(() => { const nv = document.querySelector('#pl-notes'), send = (t, clientX) => nv.dispatchEvent(new PointerEvent(t, { pointerId: 99, isPrimary: true, clientX, clientY: nv.getBoundingClientRect().top + 70 })); nv.setPointerCapture = () => {}; send('pointerdown', 700); send('pointermove', 640); delete nv.setPointerCapture })
+  c = await s(); await f.tap(c.x[at(a.a[2]) + 3] + 4, y); await p.waitForTimeout(300); ok(near((await s()).t, notes[at(a.a[2]) + 3], 0.01), 'Ein verlorener Finger blockiert nichts')
+  // Im Abschnitt gibt es nur die eine Seite, und sie sieht aus wie im ganzen Stück
+  await p.click('[data-sec="1"]'); await p.waitForTimeout(100); c = await s(); ok(c.a.length === 1 && near(c.x[at(a.a[1]) + 5], b.x[at(a.a[1]) + 5], 0.5), 'Ein Abschnitt sieht immer gleich aus')
+  await f.flick(700, y, -200, 0); await p.waitForTimeout(400); c = await s(); ok(c.a.length === 1 && c.page === 0 && c.goal == null && /Ganz/.test(await hint()), 'Am Abschnittsende geht es nicht weiter', await hint())
+  await p.waitForFunction(() => !/Ganz/.test(document.querySelector('#pl-hint').textContent)); await f.tap(1160, y); await p.waitForTimeout(60); ok((await s()).goal == null && /Ganz/.test(await hint()), 'Antippen dahinter nennt den Grund')
+  // Schmaler: wo ein Abschnitt nicht passt, wird am Takt geteilt
+  await p.click('[data-sec=all]')
+  for (const [w, h] of [[1024, 768], [744, 1133], [390, 844]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(200); await p.pic('seite-' + w); const bars = await p.evaluate(() => window.__player.song.bars); c = await s(); ok(c.a.every(x => bars.includes(x)) && (w < 600 ? c.a.length > 4 : c.a.length === 4), `Seiten bei ${w} px`, c.a.length) }
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+// Spulen am Hintergrund der Fallnoten, und was danach gewertet wird
+async function scrub() {
+  const p = await page(), f = await finger(p), s = () => state(p), hint = () => p.textContent('#pl-hint')
+  const bar = i => p.evaluate(i => window.__player.bar(window.__player.song.notes[i]), i), items = () => p.evaluate(() => JSON.parse(localStorage['klavier.v1']).items)
+  await p.goto(url + '#stueck-ode'); await p.click('.way .now'); await p.waitForSelector('.player'); await p.waitForTimeout(150)
+  const c = await p.locator('#pl-stage').boundingBox(), x = c.x + 30, y = c.y + 260
+  // Warten: zurückschieben, Finger liegt
+  await p.click('#pl-play'); await p.waitForTimeout(700); await play(p, 6); await p.waitForTimeout(800); let a = await s(), b
+  await f.pull(x, y, 0, -60); const y1 = (await bar(8)).y; await f.move(x, y - 60, 0, -100); await p.waitForTimeout(60); const y2 = (await bar(8)).y; b = await s()
+  ok(near(y2 - y1, -100, 2) && b.t < a.t - 0.5, 'Fallnoten folgen dem Finger', `${(y2 - y1).toFixed(1)} px`); ok(await hint() === 'Takt ' + await p.evaluate(t => window.__player.song.bars.filter(x => x < t + 0.02).length, b.t), 'Beim Spulen steht der Takt da', await hint()); await p.pic('spulen')
+  await p.waitForTimeout(200); ok((await s()).t === b.t && b.hits === a.hits, 'Solange der Finger liegt, steht alles still')
+  await f.end(); await p.waitForTimeout(500); b = await s(); ok(b.play && b.goal == null && b.gi < a.gi && near(b.t, b.g[b.gi], 0.03) && b.from === b.t && b.stops.includes(b.t), 'Losgelassen: rastet ein und wartet auf diese Note', `Griff ${b.gi} statt ${a.gi}`)
+  ok(b.hits === b.gi, 'Was nach der Stelle kam, ist vergessen', b.hits)
+  await play(p, 1); ok((await s()).gi === b.gi + 1, 'Spielen geht dort weiter')
+  // Bis zum Ende: Ergebnis ja, geschafft nein. Ein Durchlauf am Stück zählt.
+  await wait(p); ok(/^100 %/.test(await p.textContent('.result')) && /Du hast gespult/.test(await p.textContent('.result')) && !(await items())['s:ode:0:R'], 'Gespulter Durchlauf zählt nicht als geschafft', await p.textContent('.result')); await p.pic('gespult')
+  // Nach dem Ergebnis zurückschieben und von dort weiter
+  await f.pull(x, y, 0, -200); ok(await p.locator('.result').count() === 0, 'Spulen räumt das Ergebnis weg'); await f.end(); await p.waitForTimeout(300); b = await s(); ok(!b.play && b.goal === b.t && /Weiter ab Takt/.test(await hint()), 'In der Pause wartet die Stelle auf Start', await hint())
+  await p.click('#pl-play'); await p.waitForTimeout(60); b = await s(); ok(b.play && b.from > 0 && b.gi > 0 && near(b.t, b.from, 0.03), 'Start beginnt an der Stelle')
+  // Ganz nach vorn geschnippt ist ein neuer Durchlauf
+  for (let i = 0; i < 12 && (await s()).t > 0; i++) await f.flick(x, y + 100, 0, -240)
+  await p.waitForTimeout(900); b = await s(); ok(b.play && !b.cut && b.gi === 0 && b.hits === 0, 'Mit Schwung an den Anfang: neuer Durchlauf'); await wait(p); ok(/^100 %/.test(await p.textContent('.result')) && /Feld geschafft/.test(await p.textContent('.result')) && (await items())['s:ode:0:R']?.n === 0, 'Von vorn am Stück gespielt zählt'); await p.click('.result >> text=Fertig')
+  // Antippen und Abbruch ändern nichts, ein Balken ist kein Hintergrund
+  await p.click('text=Ganz durchgehen'); await p.click('#pl-play'); await p.waitForTimeout(700); await play(p, 5); await p.waitForTimeout(800); await p.evaluate(() => { key(30); key(30, false) }); a = await s()
+  await f.tap(x, y); await f.pull(x, y, 0, 100); await f.send('touchCancel'); await p.waitForTimeout(60); b = await s(); ok(b.t === a.t && b.gi === a.gi && !b.cut && b.play, 'Antippen und Abbruch ändern nichts')
+  await f.pull(x, y, 0, -40); await f.move(x, y - 40, 0, 42); await p.waitForTimeout(120); await f.end(); await p.waitForTimeout(60); b = await s(); ok(b.gi === a.gi && !b.cut && await p.evaluate(() => { const s = window.__player.state; return s.groups[s.gi].err === 1 }), 'Hin und zurück: der Fehlgriff bleibt stehen')
+  { const i = await p.evaluate(() => window.__player.song.notes.find(n => n.h === 'R' && window.__player.bar(n)?.y > 60 && window.__player.bar(n).y < 250).i), q = await bar(i); await f.pull(c.x + q.x + q.w / 2, c.y + q.y + q.h / 2, 0, -80); ok((await s()).t === a.t && await p.locator('#pl-pick').isVisible(), 'Am Balken wird nicht gespult'); await f.end(); await p.keyboard.press('Escape') }
+  // Im Tempo: zurück heißt mit Einzähler neu ansetzen, vorwärts lässt Töne aus, ohne sie anzukreiden
+  await p.click('[data-hand=R]'); await p.click('[data-mode=tempo]'); await p.click('#pl-play'); await p.waitForFunction(() => window.__player.state.t > 3.2); a = await s(); ok(a.miss.length > 3, 'Im Tempo: nichts gespielt, alles verpasst', a.miss.length)
+  await f.pull(x, y, 0, -200); await f.end(); await p.waitForTimeout(300); b = await s(); ok(b.play && b.goal === b.t && b.miss.length === a.miss.length, 'Im Tempo: liegt nach dem Loslassen kurz still, zum Nachfassen')
+  await p.waitForTimeout(700); b = await s(); ok(b.play && b.from > 0 && b.from < a.t - 0.5 && b.t < b.from - 1 && b.miss.length && b.miss.every(m => m < b.from) && b.cut, 'Im Tempo: Einzähler vor der Stelle, davor bleibt die Wertung', `${b.t.toFixed(2)} vor ${b.from.toFixed(2)}`); await p.pic('spulen-tempo')
+  const end = b.stops.at(-1); for (let i = 0; i < 20 && (await s()).t < end - 7; i++) await f.flick(x, y - 120, 0, 240)
+  await p.waitForTimeout(1500); b = await s(); ok(b.from >= end - 8 && b.miss.every(m => m < a.t), 'Vorgespult: Übersprungenes ist kein Fehler', `ab ${b.from.toFixed(2)} von ${end.toFixed(2)}`)
+  await robot(p); a = await s(); ok(a.hits > 5 && a.miss.length === b.miss.length && await p.textContent('.result .big') === Math.round(a.hits / (a.hits + a.miss.length) * 100) + ' %', 'Gewertet wird nur, was dran war', `${await p.textContent('.result .big')}, ${a.hits} getroffen, ${a.miss.length} verpasst`); await p.click('.result >> text=Fertig')
+  // Vorspielen läuft ohne Einzähler weiter
+  await p.click('.acts >> text=Vorspielen'); await p.click('#pl-play'); await p.waitForFunction(() => window.__player.state.t > 2.4); await f.pull(x, y, 0, -160); await f.end(); await p.waitForTimeout(100); b = await s(); await p.waitForTimeout(1000); a = await s(); ok(b.play && b.t < 2 && b.t === b.goal && a.from === b.t && a.t > b.t + 0.2 && a.t < b.t + 1.2, 'Vorspielen läuft an der Stelle weiter', `${b.t.toFixed(2)}, dann ${a.t.toFixed(2)}`)
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
