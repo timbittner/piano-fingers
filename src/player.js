@@ -32,10 +32,17 @@ export function range(lo, hi, min = 22) {
   return [Math.max(0, lo), Math.min(127, hi)]
 }
 
-/** Alle Schläge des Stücks als [Zeit, Nummer im Takt]. */
-function pulse(song) {
-  const bars = [...song.bars, song.end], out = []
-  for (let i = 0; i < bars.length - 1; i++) for (let x = bars[i], k = 0; x < bars[i + 1] - 0.05; x += song.beat, k++) out.push([x, k])
+/** Schläge je Takt und ihr Abstand. Geht der Schlag nicht glatt auf, etwa Viertel im 3/8-Takt, zählen seine Hälften. */
+function count(song) {
+  let beat = song.beat, per = song.meter * 60 / song.bpm / beat
+  while (Math.abs(per - Math.round(per)) > 0.05 * per) { per *= 2; beat /= 2 }
+  return { beat, per: Math.round(per) || 4 }
+}
+/** Alle Schläge des Stücks als [Zeit, Nummer im Takt]. Ein Auftakt zählt als Ende seines Takts, die Eins kommt erst danach. */
+export function pulse(song) {
+  const { beat, per } = count(song), bars = [...song.bars, song.end], out = []
+  if (song.pick) for (let k = Math.floor((bars[1] - bars[0] + 0.05) / beat); k > 0; k--) out.push([bars[1] - k * beat, per - k])
+  for (let i = song.pick ? 1 : 0; i < bars.length - 1; i++) for (let x = bars[i], k = 0; x < bars[i + 1] - 0.05; x += beat, k++) out.push([x, k])
   return out
 }
 
@@ -137,11 +144,15 @@ export function openPlayer(root, song, o) {
     flash = []; tags = []; down.clear()
     refreshNeed(); paper()
   }
-  /** Schläge ab x, davor ein Takt Einzähler. Gibt den ersten Schlag zurück. */
+  /** Schläge ab x, davor der Einzähler: ein Takt, mindestens drei Klicks und zwei ganze Schläge lang. Gibt den ersten Schlag zurück.
+   *  Er beginnt mit der Eins, auch vor einem Auftakt. Nur wer mitten in einen Takt spult, muss darauf nicht warten. */
   function metronome(x) {
-    const all = pulse(song), n = Math.max(3, Math.round(song.meter * 60 / song.bpm / song.beat)), [b, i] = all.findLast(q => q[0] < x + 0.01) || [x, 0], skip = x - b < 0.01 ? 1 : 0
+    const { beat, per } = count(song), all = pulse(song), least = Math.max(3, per, 2 * song.beat / beat)
+    let [b, i] = all.findLast(q => q[0] < x + 0.01) || all[0] || [x, 0]
+    for (; b > x + 0.01; b -= beat) i = (i || per) - 1 // Auftakt kürzer als ein Schlag
+    const skip = x - b < 0.01 ? 1 : 0, one = skip && !i || x < st.a + 0.01, m = i ? per : Math.max(3, per)
     clicks = all.filter(q => q[0] > x - 0.01 && q[0] < st.b - 0.02).map(([q, k]) => [q, k === 0])
-    for (let k = skip; k < n + skip; k++) clicks.unshift([b - k * song.beat, (i - k) % n === 0])
+    for (let k = skip; k < least + skip || one && !clicks[0][1]; k++) clicks.unshift([b - k * beat, (i - k) % m === 0])
     ci = 0
     return clicks[0][0]
   }

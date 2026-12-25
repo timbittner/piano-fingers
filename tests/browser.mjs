@@ -255,7 +255,7 @@ async function finger(p) {
   const pull = async (x, y, dx, dy) => { await send('touchStart', x, y); await move(x, y, dx, dy); await p.waitForTimeout(120) }
   return { send, move, pull, end: () => send('touchEnd'), flick: async (x, y, dx, dy) => { await send('touchStart', x, y); await move(x, y, dx, dy); await send('touchEnd', null, null, 8) }, tap: async (x, y) => { await send('touchStart', x, y); await send('touchEnd') } }
 }
-const state = p => p.evaluate(() => { const { t, gi, goal, page, pg, line, run, st, stops, groups, X } = window.__player.state; return { t, gi, goal, page, line, stops, play: st.play, from: run.from, cut: run.cut, hits: run.hit.size, miss: [...run.miss].map(i => window.__player.song.notes[i].s), a: pg.map(x => x.a), last: pg.map(x => x.last), x: window.__player.song.notes.map(n => X(n.s)), g: groups.map(g => g.s) } })
+const state = p => p.evaluate(() => { const { t, gi, goal, page, pg, line, run, st, stops, groups, X } = window.__player.state; return { t, gi, goal, page, line, stops, play: st.play, from: run.from, cut: run.cut, hits: run.hit.size, miss: [...run.miss].map(i => window.__player.song.notes[i].s), a: pg.map(x => x.a), last: pg.map(x => x.last), x: window.__player.song.notes.map(n => X(n.s)), n: window.__player.song.notes.map(n => n.s), g: groups.map(g => g.s) } })
 const play = (p, n) => p.evaluate(async n => { for (let i = 0; i < n; i++) { const s = window.__player.state; for (const q of s.groups[s.gi].notes) { key(q.p); key(q.p, false) } await new Promise(r => setTimeout(r, 40)) } }, n)
 const near = (a, b, d) => Math.abs(a - b) <= d
 // Notenseite: Die Noten stehen, der rote Strich wandert, am Ende wird umgeblättert. Wischen, antippen, Strich ziehen.
@@ -335,7 +335,23 @@ async function scrub() {
   await p.click('.acts >> text=Vorspielen'); await p.click('#pl-play'); await p.waitForFunction(() => window.__player.state.t > 2.4); await f.pull(x, y, 0, -160); await f.end(); await p.waitForTimeout(100); b = await s(); await p.waitForTimeout(1000); a = await s(); ok(b.play && b.t < 2 && b.t === b.goal && a.from === b.t && a.t > b.t + 0.2 && a.t < b.t + 1.2, 'Vorspielen läuft an der Stelle weiter', `${b.t.toFixed(2)}, dann ${a.t.toFixed(2)}`)
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub }
+// Metronom, wie es zu hören ist. „Für Elise“ steht im 3/8-Takt und beginnt mit einem Auftakt auf der Drei.
+async function beat() {
+  const p = await page(), f = await finger(p), e = 60 / 66 / 2 // ein Achtel
+  await p.evaluate(() => { window.__k = []; const go = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (at) { const s = window.__player.state; window.__k.push([s.t + (at - this.context.currentTime) * s.st.rate, this.frequency.value > 1000]); return go.call(this, at) } })
+  // Alle Klicks als Achtel gezählt, der Auftakt ist 0. Betont sein darf nur jede Eins: -5, -2, 1, 4 ...
+  const heard = async (from, m) => { const k = await p.evaluate(() => window.__k.splice(0)); ok(k.length > 6 && k.every(([t, strong], i) => near(t / e, from + i, 0.4) && strong === ((from + i - 1) % 3 === 0)), m, k.map(([t, strong]) => (t / e).toFixed(1) + (strong ? '!' : '')).join(' ')) }
+  const until = t => p.waitForFunction(t => window.__player.state.t > t, t)
+  await p.goto(url + '#stueck-elise'); await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player'); await p.click('#pl-staff'); await p.click('[data-mode=tempo]'); await p.click('#pl-play'); await until(5 * e)
+  await heard(-5, 'Für Elise: gleichmäßige Achtel, Einzähler ab der Eins, Auftakt unbetont')
+  // Takt 2 beginnt beim vierten Achtel, sein zweites ist das fünfte
+  const y = (await p.locator('#pl-notes').boundingBox()).y + 70, tap = async i => { const s = await state(p); await f.tap(s.x[s.x.findIndex((_, k) => near(s.n[k], i * e, 0.02))] + 4, y); await p.waitForTimeout(100); await p.evaluate(() => { window.__k.length = 0 }); await until((i + 2.5) * e) }
+  await tap(4); await heard(-2, 'Auf einen Taktanfang gespult: zwei Takte Einzähler')
+  await tap(5); await heard(1, 'Mitten in den Takt gespult: kürzerer Einzähler, Betonung bleibt auf der Eins')
+  await p.click('[data-sec="1"]'); await p.evaluate(() => { window.__k.length = 0 }); await p.click('#pl-play'); const a = await p.evaluate(() => window.__player.st.a); await until(a + 2.5 * e); await heard(Math.round(a / e) - 6, 'Zweiter Abschnitt: genug Zeit, die Hände zu holen')
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

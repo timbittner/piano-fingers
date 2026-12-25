@@ -1564,9 +1564,18 @@ body.playing { overflow: hidden; background: var(--pet) }
     }
     return [Math.max(0, lo), Math.min(127, hi)];
   }
+  function count(song2) {
+    let beat = song2.beat, per = song2.meter * 60 / song2.bpm / beat;
+    while (Math.abs(per - Math.round(per)) > 0.05 * per) {
+      per *= 2;
+      beat /= 2;
+    }
+    return { beat, per: Math.round(per) || 4 };
+  }
   function pulse(song2) {
-    const bars = [...song2.bars, song2.end], out = [];
-    for (let i = 0; i < bars.length - 1; i++) for (let x = bars[i], k = 0; x < bars[i + 1] - 0.05; x += song2.beat, k++) out.push([x, k]);
+    const { beat, per } = count(song2), bars = [...song2.bars, song2.end], out = [];
+    if (song2.pick) for (let k = Math.floor((bars[1] - bars[0] + 0.05) / beat); k > 0; k--) out.push([bars[1] - k * beat, per - k]);
+    for (let i = song2.pick ? 1 : 0; i < bars.length - 1; i++) for (let x = bars[i], k = 0; x < bars[i + 1] - 0.05; x += beat, k++) out.push([x, k]);
     return out;
   }
   var X0 = 46;
@@ -1693,9 +1702,12 @@ body.playing { overflow: hidden; background: var(--pet) }
       paper();
     }
     function metronome(x) {
-      const all = pulse(song2), n = Math.max(3, Math.round(song2.meter * 60 / song2.bpm / song2.beat)), [b, i] = all.findLast((q) => q[0] < x + 0.01) || [x, 0], skip = x - b < 0.01 ? 1 : 0;
+      const { beat, per } = count(song2), all = pulse(song2), least = Math.max(3, per, 2 * song2.beat / beat);
+      let [b, i] = all.findLast((q) => q[0] < x + 0.01) || all[0] || [x, 0];
+      for (; b > x + 0.01; b -= beat) i = (i || per) - 1;
+      const skip = x - b < 0.01 ? 1 : 0, one = skip && !i || x < st.a + 0.01, m = i ? per : Math.max(3, per);
       clicks = all.filter((q) => q[0] > x - 0.01 && q[0] < st.b - 0.02).map(([q, k]) => [q, k === 0]);
-      for (let k = skip; k < n + skip; k++) clicks.unshift([b - k * song2.beat, (i - k) % n === 0]);
+      for (let k = skip; k < least + skip || one && !clicks[0][1]; k++) clicks.unshift([b - k * beat, (i - k) % m === 0]);
       ci = 0;
       return clicks[0][0];
     }
@@ -2856,7 +2868,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 25.12.2026, 07:34 (2fe81c4)</footer>`;
+  <footer class="wrap ver">Version 25.12.2026, 07:51 (9e48072)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();

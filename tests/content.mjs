@@ -1,8 +1,8 @@
-// Prüft: jeder Takt voll, beide Hände gleich lang, Finger im Griff unterscheidbar, Rechner liefert spielbare Finger, Notenseiten lesbar
+// Prüft: jeder Takt voll, beide Hände gleich lang, Finger im Griff unterscheidbar, Rechner liefert spielbare Finger, Notenseiten lesbar, Metronom gleichmäßig
 import { SONGS } from '../src/songs.js'
 import { LESSONS } from '../src/path.js'
 import { fromShort, prepare, parsePitch, parseLine } from '../src/music.js'
-import { pages } from '../src/player.js'
+import { pages, pulse } from '../src/player.js'
 let bad = 0
 const fail = m => { bad++; console.log('FEHLER', m) }
 const check = (id, d) => {
@@ -13,6 +13,10 @@ const check = (id, d) => {
   if (d.r && d.l) { const a = parseLine(d.r, 'R', 1, d.def).len, b = parseLine(d.l, 'L', 1, d.def).len; if (Math.abs(a - b) > 1e-6) fail(`${id}: rechts ${a}, links ${b}`) }
   const s = prepare(fromShort(d))
   for (const n of s.notes) { if (!(n.f >= 1 && n.f <= 5)) fail(`${id} ohne Finger`); if (n.lock && n.lock !== n.f) fail(`${id} Vorgabe ${n.lock} ignoriert bei ${n.p}`) }
+  // Metronom: gleiche Abstände, und betont ist genau jeder Taktanfang, der Auftakt nicht
+  const beats = pulse(s), ones = beats.filter(q => q[1] === 0).map(q => q[0])
+  if (beats.some((q, i) => i > 1 && Math.abs(q[0] - 2 * beats[i - 1][0] + beats[i - 2][0]) > 1e-6)) fail(`${id}: Metronom ungleichmäßig`)
+  if (ones.length !== s.bars.length - s.pick || ones.some((x, i) => Math.abs(x - s.bars[i + s.pick]) > 1e-6)) fail(`${id}: Metronom betont nicht den Taktanfang`)
   // Notenseiten: lückenlos, keine leer, kein Kopf klebt am nächsten. Umgeblättert wird am Takt, nur am Telefon auch mitten darin.
   for (const W of [1366, 1180, 820, 390]) {
     const ps = pages(s, 0, s.end, W), on = [...new Set(s.notes.map(n => n.s))], same = (a, b) => Math.abs(a - b) < 1e-6
@@ -38,6 +42,8 @@ for (const d of SONGS) {
 }
 // Sechzehntel bei 140: Hier bestimmt der Notenabstand, wie breit eine Notenseite wird
 check('Schnelle Probe', { bpm: 140, def: 0.25, r: Array(8).fill('c4 d4 e4 f4 g4 f4 e4 d4 c4 d4 e4 f4 g4 f4 e4 d4').join(' | ') })
+// Auftakt, der kürzer ist als ein Schlag
+check('Kurzer Auftakt', { bpm: 100, pickup: 0.5, r: 'g4:0.5 | c5 d5 e5 f5 | g5:4' })
 // Die Bewegungslektionen müssen im Spieler auch die Bewegung zeigen, von der sie handeln
 for (const [id, i, want] of [['v1', 0, 'jump jump jump jump'], ['v1', 1, 'jump jump'], ['v2', 0, 'stretch1'], ['v2', 1, 'stretch1 close1'], ['v3', 0, 'close5 close5'], ['v3', 1, 'close5']]) {
   const l = LESSONS.find(x => x.id === id), s = prepare(fromShort({ ...l.d[i], id }), {}), got = s.pos[s.hands[0]].slice(1).map(p => p.move.type + (p.move.hold || '')).join(' ')
