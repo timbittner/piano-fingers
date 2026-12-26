@@ -71,21 +71,28 @@ for (const [id, i, want] of [['v1', 0, 'jump jump jump jump'], ['v1', 1, 'jump j
   for (const p of s.pos[s.hands[0]]) if (p.move?.hold && !p.pose && !Object.entries(p.full).some(([f, k]) => +f === p.move.hold && s.pos[s.hands[0]][s.pos[s.hands[0]].indexOf(p) - 1].full[f] === k)) { bad++; console.log(`${id}: Finger ${p.move.hold} soll liegen bleiben, wandert aber`) }
 }
 // Endlosmodus: Verschiedene Schüler spielen je many Runden. play(r) sagt, wie gut Runde r läuft, x wählt die Zufallszahlen.
-const RANGE = { F: 'F G A B C D E', C: 'C D E F G A H', G: 'G A H C D E Fis' }, CHORDS = { F0: 'B C Am Dm', F1: 'F C Dm B', C0: 'F G Em Am', C1: 'C G Am F', G0: 'C D Hm Em', G1: 'G D Em C' }
+const RANGE = { F: 'F G A B C D E', C: 'C D E F G A H', G: 'G A H C D E Fis' }, STEP = { F: 'F Gm Am B C Dm', C: 'C Dm Em F G Am', G: 'G Am Hm C D Em' }
+const WAY = ['4536', '1564', '1645', '2516', '6341', '1345', '4321', '1465'], chordsOf = r => [...WAY[r.prog]].map(d => STEP[KEYS[r.key].n].split(' ')[d - 1]).join(' ')
+// Keine Akkordfolge ist nur eine verschobene andere
+if (WAY.length !== PROGS.length || WAY.some((a, i) => WAY.some((b, k) => k !== i && (b + b).includes(a)))) fail('Endlos: Akkordfolgen doppelt')
 const id = r => KEYS[r.key].n + r.prog + r.tex, moved = (a, b) => a.p.reduce((x, p, i) => x + Math.abs(p - b.p[i]), 0)
-function pupil(name, play, x = 1, many = 60, wish = {}) {
-  const st = createStream({ ...wish, rnd: () => (x = x * 16807 % 2147483647) / 2147483647 }), { song, rounds } = st, all = v => ({ acc: v, L: v, R: v })
-  while (rounds.length < many) { const r = rounds.at(-1), q = play(r); r.fell = !!q.fell; st.next(1e9, () => ({ ...all(q.acc ?? q), ...q })) }
+function pupil(name, play, x = 1, many = 60, wish = {}, top = 0.6, slow = 0) {
+  const st = createStream({ ...wish, rnd: () => (x = x * 16807 % 2147483647) / 2147483647 }), { song, rounds } = st, all = v => ({ acc: v, L: v, R: v }); st.top = top
+  while (rounds.length < many) { const r = rounds.at(-1), q = play(r); r.fell = !!q.fell; st.next(1e9, () => ({ ...all(q.acc ?? q), ...q }), slow * rounds.length) }
   if (song.notes.some((n, i) => n.i !== i || song.notes[i - 1]?.s > n.s) || song.bars.length !== 4 * many || song.chords.length !== 4 * many) fail(`Endlos, ${name}: Noten oder Takte durcheinander`)
   rounds.forEach((r, k) => {
     const p = rounds[k - 1], key = KEYS[r.key].n, at = `Endlos, ${name}, Runde ${k + 1} (${id(r)} ${r.role})`, names = song.chords.slice(r.bar, r.bar + 4).map((_, i) => st.label(r.bar + i, 'de')).join(' ')
-    if (names !== CHORDS[key + r.prog]) fail(`${at}: Akkorde ${names}`)
+    if (names !== chordsOf(r)) fail(`${at}: Akkorde ${names}`)
     lay(r.key, r.prog).forEach((c, i) => {
       const a = song.bars[r.bar + i], ns = song.notes.filter(n => n.s > a - 0.02 && n.s < a + 2.38), hand = h => ns.filter(n => n.h === h)
       if (ns.some(n => !RANGE[key].split(' ').includes(noteName(n.p, 'de', n.acc)))) fail(`${at}: tonartfremd oder falsch geschrieben`)
       for (const h of ['L', 'R']) {
-        const got = hand(h), fs = [...new Map(got.map(n => [n.p, n.f])).entries()].sort((a, b) => a[0] - b[0]), ps = fs.map(f => f[0])
+        const got = hand(h), fs = [...new Map(got.map(n => [n.p, n.f])).entries()].sort((a, b) => a[0] - b[0]), four = got.filter(n => n.f === 4), ps = fs.filter(f => f[1] !== 4).map(f => f[0])
         if (ps.map(q => q - (h === 'R' ? 12 : 0)).join() !== c.p.join()) fail(`${at}: ${h} greift nicht den ganzen Akkord`)
+        // Finger 4 nimmt den Nachbarton des kleinen Fingers und kommt nur zwischen den Schlägen, dort darf er sich reiben
+        const by = h === 'R' ? ps[2] - four[0]?.p : four[0]?.p - ps[0], off = n => Math.abs((n.s - a) / 0.6 % 1 - 0.5) < 0.01
+        if (/n/.test(TEX[r.tex][h]) ? by !== 1 && by !== 2 || !four.every(off) || four.some(n => n.p !== four[0].p) : four.length) fail(`${at}: ${h} Finger 4 falsch`)
+        if (got.some(n => song.pos[h][n.pos].full[n.f] !== n.p)) fail(`${at}: ${h} die gezeichnete Hand liegt anders`)
         if (ps[2] - ps[0] > 9 || fs.some(([, f], v) => v && (h === 'R' ? f <= fs[v - 1][1] : f >= fs[v - 1][1]))) fail(`${at}: ${h} so nicht greifbar`)
         if (got.some(n => n.app !== (r.role !== 'B' && r.role !== h))) fail(`${at}: ${h} spielt der Falsche`)
         if (got.length !== beats(TEX[r.tex][h]).reduce((x, b) => x + b.vs.length, 0)) fail(`${at}: ${h} hat ${got.length} Töne im Takt`)
@@ -96,27 +103,37 @@ function pupil(name, play, x = 1, many = 60, wish = {}) {
       const before = i ? lay(r.key, r.prog)[i - 1] : p && lay(p.key, p.prog)[3]
       if (before && moved(before, c) > 8) fail(`${at}: weiter Weg zum ${i + 1}. Akkord`)
     })
-    // Eine neue Schleife ändert genau eins. Die Tonart wechselt nur zum Nachbarn und nur nach dem Akkord, den beide haben.
+    // Innerhalb einer Schleife bleibt alles gleich. Eine neue ändert eins, mit den Akkorden zusammen höchstens zwei. Die Tonart wechselt nur zum Nachbarn und nur nach dem Akkord, den beide haben.
     if (!p) return
     const diff = ['key', 'prog', 'tex'].filter(d => r[d] !== p[d])
-    if (diff.length !== (r.loop > p.loop ? 1 : 0) || diff.length && diff[0] !== r.dim) fail(`${at}: ändert ${diff.join(' und ') || 'nichts'}`)
-    if (r.key !== p.key && (p.prog !== 0 || Math.abs(r.key - p.key) !== 1)) fail(`${at}: Tonartwechsel ohne gemeinsamen Akkord`)
+    if (r.loop === p.loop ? diff.length : !diff.length || diff.length > (diff.includes('prog') ? 2 : 1)) fail(`${at}: ändert ${diff.join(' und ') || 'nichts'}`)
+    if (r.key !== p.key && (!/[16]$/.test(WAY[p.prog]) || Math.abs(r.key - p.key) !== 1)) fail(`${at}: Tonartwechsel ohne gemeinsamen Akkord`)
   })
   for (const h of song.hands) if (song.pos[h].some((q, i) => q.notes.some(n => song.notes[n].pos !== i || song.notes[n].h !== h))) fail(`Endlos, ${name}: Handlagen gehören zu falschen Noten`)
   sheet('Endlos, ' + name, song)
-  const loops = []
+  // Wie viele Sekunden am Stück dieselbe Akkordfolge läuft, ohne die letzte, die ist noch nicht zu Ende
+  const spans = [], loops = []
+  rounds.forEach((r, i) => { if (r.prog !== rounds[i - 1]?.prog) spans.push({ prog: r.prog, sec: 0, again: r.again }); spans.at(-1).sec += Math.max(9.6 / top, slow) }); spans.pop()
   for (const r of rounds) (loops[r.loop - 1] ||= { id: id(r), step: r.step, roles: '' }).roles += r.role
-  return { st, loops: loops.slice(0, -1) }
+  return { st, spans, loops: loops.slice(0, -1) }
 }
 const roles = (l, re, m) => { if (l.length < 5) fail(`Endlos: ${m}, aber nach 60 Runden ist es erst Schleife ${l.length + 1}`); l.forEach((x, i) => { if (!re[Math.min(i, re.length - 1)].test(x.roles)) fail(`Endlos: ${m}, Schleife ${i + 1} läuft ${x.roles}`) }) }
-{ const { loops } = pupil('sitzt immer', () => 1, 1, 200); roles(loops, [/^LRBB$/, /^BB$/], 'Wer alles trifft, fängt gleich beidhändig an')
-  const all = KEYS.length * PROGS.length * TEX.length, had = new Set(loops.map(l => l.id)).size, soon = new Set(loops.slice(0, 40).map(l => l.id.slice(2))).size
-  if (had !== all || soon !== TEX.length || loops.slice(1).some(l => l.step !== 1)) fail(`Endlos: ${had} von ${all} Bausteinen in 200 Runden, ${soon} von ${TEX.length} Mustern in 80, oder nicht schneller`) }
-{ const { loops } = pupil('mittel', () => 0.7, 2); roles(loops, [/^LRBBBB$/], 'Wer die Hälfte trifft, bleibt länger dran'); if (loops.some(l => l.step)) fail('Endlos: Mittelmäßig ändert am Tempo nichts')
+const minute = (spans, lo, hi, m) => { if (spans.length < 5 || spans.some(x => x.sec < lo || x.sec > hi)) fail(`Endlos: ${m}, Akkordfolgen laufen ${spans.map(x => Math.round(x.sec)).join(' ')} Sekunden`) }
+for (const [top, lo, hi] of [[0.6, 60, 70], [0.4, 47, 100], [1, 50, 70]]) { const { st, loops, spans } = pupil(`sitzt immer, Tempo ${top}`, () => 1, 1, 200, {}, top); roles(loops, [/^LRB+$/, /^BB$/], 'Wer alles trifft, fängt gleich beidhändig an'); minute(spans, lo, hi, `Tempo ${top}`)
+  const had = d => new Set(st.rounds.map(r => r[d])).size
+  if (had('key') !== KEYS.length || had('prog') !== PROGS.length || had('tex') !== TEX.length || loops.slice(1).some(l => l.step !== 1)) fail(`Endlos: in 200 Runden ${had('key')} Tonarten, ${had('prog')} Akkordfolgen, ${had('tex')} Muster, oder nicht schneller`)
+  // Alle acht Akkordfolgen kommen, bevor sich eine wiederholt, und keine ist gleich nach der nächsten wieder da
+  if (new Set(spans.slice(0, 8).map(x => x.prog)).size !== 8 || spans.some((x, i) => spans.slice(Math.max(0, i - 3), i).some(q => q.prog === x.prog))) fail(`Endlos: Akkordfolgen wiederholen sich zu bald: ${spans.map(x => x.prog).join('')}`) }
+// Rechts kommt Finger 4 bald dran, egal wie der Zufall fällt
+for (let x = 1; x < 40; x++) { const { rounds } = pupil('Finger 4', () => 1, x * 7919, 14).st; if (!rounds.some(r => /n/.test(TEX[r.tex].R))) fail(`Endlos: In 14 Runden kein vierter Finger rechts, Zufall ${x}`) }
+{ const { loops, spans } = pupil('mittel', () => 0.7, 2); roles(loops, [/^LRBB$/], 'Nach einer Minute geht es weiter, auch mittelmäßig'); if (loops.some(l => l.step)) fail('Endlos: Mittelmäßig ändert am Tempo nichts'); minute(spans, 60, 70, 'mittel')
   // Was nicht saß, kommt gleich nach der nächsten Schleife noch einmal, danach nicht dauernd wieder
-  if (loops[2].id !== loops[0].id || loops[4].id === loops[0].id) fail(`Endlos: Reihenfolge ${loops.map(l => l.id).join(' ')}`) }
+  if (loops[2].id !== loops[0].id || loops[3].id === loops[1].id || loops[4].id === loops[0].id) fail(`Endlos: Reihenfolge ${loops.map(l => l.id).join(' ')}`) }
+roles(pupil('mittel und schnell', () => 0.7, 2, 60, {}, 1).loops, [/^LRBBB$/], 'Wer die Hälfte trifft, bleibt länger dran')
+// Wer beim Warten lange sucht, bekommt trotzdem nach einer Minute andere Akkorde, sobald beide Hände einmal dran waren
+{ const { loops, spans } = pupil('sucht lange', () => 0.7, 2, 60, {}, 0.6, 25); roles(loops, [/^LRB$/], 'Langsames Warten'); minute(spans, 60, 80, 'Langsames Warten') }
 { const { loops } = pupil('schlecht', () => 0.3, 3); roles(loops, [/^LLL$/], 'Dreimal gescheitert heißt etwas anderes'); if (loops.slice(1).some(l => l.step !== -1)) fail('Endlos: Dreimal gescheitert wird nicht langsamer') }
-for (const [weak, seq] of [['L', /^LRBLBLB$/], ['R', /^LRBRBRB$/]]) roles(pupil(`${weak} schwach`, r => (r.role === 'B' ? { acc: 0.5, L: 0.5, R: 0.5, [weak]: 0.2 } : 1), 4).loops, [seq], `Beidhändig wacklig, dann übt ${weak} allein`)
+for (const [weak, seq] of [['L', /^LRBLB$/], ['R', /^LRBRB$/]]) roles(pupil(`${weak} schwach`, r => (r.role === 'B' ? { acc: 0.5, L: 0.5, R: 0.5, [weak]: 0.2 } : 1), 4).loops, [seq], `Beidhändig wacklig, dann übt ${weak} allein`)
 { let n = 0; const { st } = pupil('fällt einmal heraus', r => ({ acc: 1, fell: r.role === 'B' && !n++ }), 5), { rounds } = st, k = rounds.findIndex(r => r.fell)
   if (!/^[LR]B$/.test(rounds[k + 1].role + rounds[k + 2].role)) fail('Endlos: Nach dem Anhalten nimmt die App keine Hand ab')
   // Zurücknehmen lässt nichts übrig, und danach geht es genauso weiter
@@ -124,7 +141,7 @@ for (const [weak, seq] of [['L', /^LRBLBLB$/], ['R', /^LRBRBRB$/]]) roles(pupil(
   st.next(1e9, () => ({ acc: 1, L: 1, R: 1 })); if (snap() === before || st.back(end.b - 1) !== end || snap() !== before || st.at(end.a + 1) !== end) fail('Endlos: Runde zurückgenommen, aber es bleibt etwas übrig')
   if (st.next(end.b - 5, () => 0) !== null) fail('Endlos: Die nächste Runde steht zu früh fest') }
 // Muster: acht Achtel, jede Hand greift den ganzen Akkord, und zu jeder Einstellung gibt es Abwechslung
-for (const t of TEX) for (const h of ['L', 'R']) if (!/^[012xo.-]{8}$/.test(t[h]) || !/^[^-]/.test(t[h]) || new Set(beats(t[h]).flatMap(b => b.vs)).size !== 3) fail(`Endlos: Muster ${t.n} ${h} ist kaputt`)
+for (const t of TEX) for (const h of ['L', 'R']) if (!/^[012nxo.-]{8}$/.test(t[h]) || !/^[^-]/.test(t[h]) || ![0, 1, 2].every(v => beats(t[h]).some(b => b.vs.includes(v)))) fail(`Endlos: Muster ${t.n} ${h} ist kaputt`)
 if (beats('0-o-x--.').map(b => [b.at, b.q, b.vs.join('')].join()).join(' ') !== '0,1,0 1,1,12 2,1.5,012') fail('Endlos: Muster falsch gelesen')
 // Gewählte Hände und Töne gelten vom ersten Takt an, die andere Hand spielt die App. Wackelt es, nimmt sie nur im Automatischen eine Hand ab.
 for (const [hand] of HANDS) for (const [kind] of KINDS) for (const [q, many] of [[1, 60], [0.3, 30]]) {

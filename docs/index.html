@@ -1585,23 +1585,36 @@ body.playing { overflow: hidden; background: var(--pet) }
   var Q = 60 / BPM;
   var BAR = 4 * Q;
   var LEAD = 3.5;
+  var MINUTE = 60;
+  var SOON = 45;
   var GOOD = 0.85;
   var POOR = 0.6;
   var KEYS = [{ n: "F", root: 5, acc: -1 }, { n: "C", root: 0, acc: 0 }, { n: "G", root: 7, acc: 1 }];
-  var PROGS = [[[5], [7], [4, 1], [9, 1]], [[0], [7], [9, 1], [5]]];
+  var I = [0];
+  var ii = [2, 1];
+  var iii = [4, 1];
+  var IV = [5];
+  var V = [7];
+  var vi = [9, 1];
+  var PROGS = [[IV, V, iii, vi], [I, V, vi, IV], [I, vi, IV, V], [ii, V, I, vi], [vi, iii, IV, I], [I, iii, IV, V], [IV, iii, ii, I], [I, IV, vi, V]];
+  var pivot = (prog) => [I, vi].includes(PROGS[prog][3]);
+  var SCALE = [0, 2, 4, 5, 7, 9, 11];
   var TEX = [
     { n: "Harfe", L: "x-------", R: "01210121" },
     { n: "Alberti-Bass", L: "02120212", R: "x-------" },
     { n: "Welle", L: "012.....", R: "...01210" },
-    { n: "Spiegel", L: "01210121", R: "21012101" },
+    { n: "Spiegel", L: "0n012101", R: "2n210121" },
+    { n: "Umspielt", L: "x-------", R: "2n210121" },
+    { n: "Bogen", L: "x---x---", R: "012n2101" },
+    { n: "Laufender Bass", L: "0n012101", R: "x---x---" },
     { n: "Parallel", L: "01210121", R: "01210121" },
     { n: "Choral", L: "x---x---", R: "x---x---" },
     { n: "Wechselschlag", L: "x-..x-..", R: "..x-..x-" },
     { n: "Puls", L: "x-------", R: "x-x-x-x-" },
     { n: "Um-pa", L: "0-o-0-o-", R: "x---x---" }
   ];
-  var beats = (t) => [...t].flatMap((c, i) => c === "-" || c === "." ? [] : [{ at: i / 2, q: (/^-*/.exec(t.slice(i + 1))[0].length + 1) / 2, vs: { x: [0, 1, 2], o: [1, 2] }[c] || [+c] }]);
-  var sort = (t) => /[012]/.test(t) ? /[xo]/.test(t) ? "mix" : "note" : "chord";
+  var beats = (t) => [...t].flatMap((c, i) => c === "-" || c === "." ? [] : [{ at: i / 2, q: (/^-*/.exec(t.slice(i + 1))[0].length + 1) / 2, vs: { x: [0, 1, 2], o: [1, 2], n: [3] }[c] || [+c] }]);
+  var sort = (t) => /[012n]/.test(t) ? /[xo]/.test(t) ? "mix" : "note" : "chord";
   var HANDS = [["auto", "Auto"], ["L", "Links"], ["B", "Beide"], ["R", "Rechts"]];
   var KINDS = [["note", "Einzeltöne"], ["chord", "Akkorde"], ["mix", "Gemischt"]];
   var GRIP = { L: [[5, 3, 1], [5, 3, 1], [5, 2, 1]], R: [[1, 3, 5], [1, 2, 5], [1, 3, 5]] };
@@ -1637,7 +1650,13 @@ body.playing { overflow: hidden; background: var(--pet) }
     const goal2 = () => wish.hand === "auto" ? "B" : wish.hand;
     const fits2 = () => [...TEX.keys()].filter((i) => wish.kind === "mix" || ["L", "R"].every((h) => goal2() !== "B" && goal2() !== h || sort(TEX[i][h]) === wish.kind));
     const cast = (sits) => sits || wish.hand !== "auto" ? { role: goal2(), queue: [] } : { role: "L", queue: ["R"] };
-    const grip = (c, h) => c.p.map((p, v) => ({ h, p: p + (h === "R" ? 12 : 0), f: GRIP[h][c.inv][v] }));
+    const grip = (c, h, key) => {
+      let n = h === "R" ? c.p[2] : c.p[0];
+      do
+        n += h === "R" ? -1 : 1;
+      while (!SCALE.includes((n - KEYS[key].root + 120) % 12));
+      return [...c.p, n].map((p, v) => ({ h, p: p + (h === "R" ? 12 : 0), f: GRIP[h][c.inv][v] ?? 4 }));
+    };
     function add(r) {
       const a = song2.bars.length * BAR, prev = rounds.at(-1), k = KEYS[r.key], tex = TEX[r.tex], shapes = lay(r.key, r.prog), fresh2 = [];
       Object.assign(r, { a, b: a + 4 * BAR, first: song2.notes.length, bar: song2.bars.length, pos: { L: song2.pos.L.length, R: song2.pos.R.length } });
@@ -1646,10 +1665,10 @@ body.playing { overflow: hidden; background: var(--pet) }
         song2.bars.push(s);
         song2.chords.push({ p: root, acc: isBlack(root) ? k.acc : 0, min });
         for (const h of song2.hands) {
-          const g = grip(c, h);
+          const g = grip(c, h, r.key);
           for (const { at: at2, q, vs } of beats(tex[h])) for (const v of vs) {
             const e = s + (at2 + q * 0.95) * Q;
-            fresh2.push({ ...g[v], bar: i, s: s + at2 * Q, e, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app2(r, h), ring: vs.length > 1 ? e : s + 0.97 * BAR });
+            fresh2.push({ ...g[v], bar: i, s: s + at2 * Q, e, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app2(r, h), ring: vs.length > 1 || v === 3 ? e : s + 0.97 * BAR });
           }
         }
       });
@@ -1658,8 +1677,8 @@ body.playing { overflow: hidden; background: var(--pet) }
       });
       song2.notes.push(...fresh2);
       for (const h of song2.hands) {
-        const on = prev && app2(prev, h) === app2(r, h) ? 1 : 0;
-        const ns = [...on ? [lay(prev.key, prev.prog)[3]] : [], ...shapes].flatMap((c, i) => grip(c, h).map((n) => ({ ...n, bar: i - on, s: a + (i - on) * BAR, e: a + (i - on + 1) * BAR - 0.01 })));
+        const on = prev && app2(prev, h) === app2(r, h) ? 1 : 0, four = tex[h].includes("n");
+        const ns = [...on ? [lay(prev.key, prev.prog)[3]] : [], ...shapes].flatMap((c, i) => grip(c, h, i < on ? prev.key : r.key).filter((_, v) => v < 3 || four).sort((x, y) => x.p - y.p).map((n) => ({ ...n, bar: i - on, s: a + (i - on) * BAR, e: a + (i - on + 1) * BAR - 0.01 })));
         for (const p of positions(ns, ns.map((n) => n.f), h, size)) {
           const bars = new Set(p.idx.map((i) => ns[i].bar)), mine = fresh2.filter((n) => n.h === h && bars.has(n.bar)), s = mine[0]?.s;
           if (!mine.length) continue;
@@ -1672,27 +1691,48 @@ body.playing { overflow: hidden; background: var(--pet) }
       rounds.push(r);
       return r;
     }
-    function open(r, sits, step) {
-      const loops = rounds.filter((q, i) => q.loop !== rounds[i - 1]?.loop), other = (n, x2) => [...Array(n).keys()].filter((i) => i !== x2);
-      const cost = (x2) => {
-        const ran = loops.filter((q) => id(q) === id(x2)), weak = ran.length === 1 && loops[ran[0].loop].step < 1;
-        return (weak ? -100 : 3 * ran.length) + 2 * (x2.dim === r.dim) + rnd();
+    const age = (r, used) => {
+      let n = 0;
+      while (rounds.at(-1 - n)?.prog === r.prog) n++;
+      return Math.max(4 * BAR * n / stream.top, used - r.since);
+    };
+    function open(r, sits, step, used) {
+      const loops = rounds.filter((q, i) => q.loop !== rounds[i - 1]?.loop), p = loops.at(-2), can = pivot(r.prog), x = { key: r.key, prog: r.prog, tex: r.tex };
+      const same = (d) => {
+        let n = 0;
+        while (loops.at(-1 - n)?.[d] === r[d]) n++;
+        return n;
       };
-      const [, x] = [
-        ...r.prog ? [] : other(KEYS.length, r.key).filter((k) => Math.abs(k - r.key) === 1).map((key) => ({ dim: "key", key })),
-        ...other(PROGS.length, r.prog).map((prog) => ({ dim: "prog", prog })),
-        ...fits2().filter((i) => i !== r.tex).map((tex) => ({ dim: "tex", tex }))
-      ].map((x2) => ({ key: r.key, prog: r.prog, tex: r.tex, ...x2 })).map((x2) => [cost(x2), x2]).reduce((p, q) => q[0] < p[0] ? q : p);
-      return add({ ...x, loop: r.loop + 1, step, both: 0, bad: 0, ...cast(sits) });
+      const own = (i) => TEX[i][goal2() === "L" ? "L" : "R"], nice = (i) => 0.7 * own(i).includes("n") + 0.8 * (sort(own(i)) !== sort(own(r.tex)));
+      const pick = (d, list) => {
+        const cost = (v) => {
+          const i = loops.findLastIndex((q) => q[d] === v);
+          return (i < 0 ? rnd() - 9 : i + 3 * rnd()) - (d === "tex" && nice(v));
+        };
+        if (list.length) x[d] = list.map((v) => [cost(v), v]).reduce((a, b) => b[0] < a[0] ? b : a)[1];
+      };
+      const keys = [r.key - 1, r.key + 1].filter((k) => KEYS[k]), texs = fits2().filter((i) => i !== r.tex), progs = [...PROGS.keys()].filter((i) => i !== r.prog);
+      const again = !!p && !r.again && !r.asked && loops.at(-1).step < 1 && id(p) !== id(r) && loops.filter((q) => id(q) === id(p)).length === 1 && fits2().includes(p.tex) && (p.key === r.key || can);
+      if (again) Object.assign(x, { key: p.key, prog: p.prog, tex: p.tex });
+      else if (age(r, used) < SOON && (texs.length || can)) {
+        if (can && (same("key") > 3 || !texs.length)) pick("key", keys);
+        else pick("tex", texs);
+      } else {
+        pick("prog", progs);
+        if (same("tex") > 2) pick("tex", texs);
+        else if (can && same("key") > 3) pick("key", keys);
+      }
+      return add({ ...x, loop: r.loop + 1, again, since: x.prog === r.prog ? r.since : used, step, both: 0, bad: 0, ...cast(sits) });
     }
-    function next(t, score) {
+    function next(t, score, used = 0) {
       const r = rounds.at(-1), p = rounds.at(-2);
-      if (!r) return add({ key: 1, prog: 0, tex: fits2()[0], dim: "", loop: 1, step: 0, both: 0, bad: 0, ...cast(false) });
+      if (!r) return add({ key: 1, prog: 0, tex: fits2()[0], since: 0, loop: 1, step: 0, both: 0, bad: 0, ...cast(false) });
       if (t < song2.end - LEAD) return null;
       const { acc, L, R } = score(p?.loop === r.loop && p.role === r.role ? r.a - LEAD : r.a);
       const aim = r.role === goal2(), good = !r.fell && acc >= GOOD, poor = !!r.fell || acc < POOR, both = r.both + aim, bad = r.bad + poor;
-      if (bad > 2) return open(r, false, -1);
-      if (aim && !poor && both > 1 && (good || both > 3)) return open(r, good, good && !bad ? 1 : 0);
+      const long = age(r, used) > MINUTE;
+      if (bad > (long ? 1 : 2)) return open(r, false, -1, used);
+      if (aim && !poor && (long || both > 1 && good || both > 2)) return open(r, good, good && !bad ? 1 : 0, used);
       const role = !aim ? poor ? r.role : r.queue[0] || "B" : !poor || wish.hand !== "auto" ? goal2() : L < R ? "L" : "R";
       return add({ ...r, fell: false, up: false, down: false, step: 0, both, bad, role, queue: aim || poor ? r.queue : r.queue.slice(1) });
     }
@@ -1712,7 +1752,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       Object.assign(wish, o);
       const r = back(x), tex = fits2().includes(r.tex) ? r.tex : fits2()[0];
       drop();
-      return add({ key: r.key, prog: r.prog, tex, dim: tex === r.tex ? "" : "tex", loop: (rounds.at(-1)?.loop ?? 0) + 1, step: 0, both: 0, bad: 0, ...cast(false) });
+      return add({ key: r.key, prog: r.prog, tex, since: r.since, asked: true, loop: (rounds.at(-1)?.loop ?? 0) + 1, step: 0, both: 0, bad: 0, ...cast(false) });
     }
     const label = (i, names) => {
       const { p, acc, min } = song2.chords[i];
@@ -1721,11 +1761,12 @@ body.playing { overflow: hidden; background: var(--pet) }
     const at = (t) => rounds.findLast((r) => r.a <= t + 0.02) || rounds[0];
     const name = (r) => `${KEYS[r.key].n}-Dur, ${TEX[r.tex].n}`;
     function sign2(r) {
-      const p = rounds[rounds.indexOf(r) - 1], what = p && p.loop !== r.loop && { key: KEYS[r.key].n + "-Dur", prog: "Andere Akkorde", tex: TEX[r.tex].n }[r.dim];
-      return [what, p?.role !== r.role && WHO[r.role], r.up ? "Schneller" : r.down && "Langsamer"].filter(Boolean);
+      const p = rounds[rounds.indexOf(r) - 1], other = (d) => p && p[d] !== r[d];
+      return [other("key") && KEYS[r.key].n + "-Dur", other("prog") && "Andere Akkorde", other("tex") && TEX[r.tex].n, p?.role !== r.role && WHO[r.role], r.up ? "Schneller" : r.down && "Langsamer"].filter(Boolean);
     }
+    const stream = { song: song2, rounds, wish, want, next, back, at, name, sign: sign2, label, top: 0.6 };
     next();
-    return { song: song2, rounds, wish, want, next, back, at, name, sign: sign2, label, top: 0.6 };
+    return stream;
   }
 
   // src/player.js
@@ -2038,7 +2079,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       return { acc, L, R };
     }
     function grow() {
-      const end = song2.end, more = flow.next(t, score);
+      const end = song2.end, more = flow.next(t, score, used);
       if (!more) return;
       if (st.mode === "tempo") Object.assign(more, { up: more.step > 0 && st.rate < flow.top, down: more.step < 0 });
       st.b = song2.end;
@@ -3242,7 +3283,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   // src/main.js
   var app = document.getElementById("app");
   var stage = document.getElementById("play");
-  var V = { tab: "heute", arg: null, fs: { id: "ode", hand: "R", page: 0, note: null } };
+  var V2 = { tab: "heute", arg: null, fs: { id: "ode", hand: "R", page: 0, note: null } };
   var player = null;
   var pending = null;
   var S = () => db().set;
@@ -3288,8 +3329,8 @@ body.playing { overflow: hidden; background: var(--pet) }
   }
   function render() {
     const chip = { bereit: midi.names[0], leer: "Klavier anschließen", fehlt: "Kein MIDI im Browser", verweigert: "MIDI nicht erlaubt", rahmen: "Vorschau ohne MIDI", fragt: "Verbinde …", aus: "Klavier verbinden" }[midi.state];
-    app.innerHTML = `<header class="top"><nav aria-label="Bereiche">${[["heute", "Heute"], ["pfad", "Lernpfad"], ["stuecke", "Stücke"], ["fingersatz", "Fingersatz"]].map(([k, n]) => `<a href="#${k}" ${V.tab === k ? 'aria-current="page"' : ""}>${n}</a>`).join("")}</nav>${goal()}
-    <button class="midi ${midi.state}" data-a="midi"><i></i>${esc(chip)}</button><button class="ib" data-a="settings" aria-label="Einstellungen">${icon("gear")}</button></header><main>${({ heute, pfad, stuecke, fingersatz }[V.tab] || heute)()}</main>`;
+    app.innerHTML = `<header class="top"><nav aria-label="Bereiche">${[["heute", "Heute"], ["pfad", "Lernpfad"], ["stuecke", "Stücke"], ["fingersatz", "Fingersatz"]].map(([k, n]) => `<a href="#${k}" ${V2.tab === k ? 'aria-current="page"' : ""}>${n}</a>`).join("")}</nav>${goal()}
+    <button class="midi ${midi.state}" data-a="midi"><i></i>${esc(chip)}</button><button class="ib" data-a="settings" aria-label="Einstellungen">${icon("gear")}</button></header><main>${({ heute, pfad, stuecke, fingersatz }[V2.tab] || heute)()}</main>`;
   }
   function dueList() {
     const out = [], songs = {};
@@ -3331,11 +3372,11 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 26.12.2026, 10:48 (c2becee)</footer>`;
+  <footer class="wrap ver">Version 26.12.2026, 13:49 (5fef467)</footer>`;
   }
   function pfad() {
-    if (V.arg === "quellen") return sources();
-    if (V.arg) return lesson(LESSONS.find((l) => l.id === V.arg) || LESSONS[0]);
+    if (V2.arg === "quellen") return sources();
+    if (V2.arg) return lesson(LESSONS.find((l) => l.id === V2.arg) || LESSONS[0]);
     const nx = nextLesson();
     return `<section class="wrap"><h1>Lernpfad</h1><p class="lead">Du kannst einfache Melodien in einer Lage. Hier lernst du, wie die Hand von einer Lage in die nächste kommt.</p></section>
   ${UNITS.map((u) => `<section class="unit"><div class="wrap"><h2>${esc(u.title)}</h2><p>${esc(u.sub)}</p><div class="keys">${u.lessons.map((l) => {
@@ -3352,7 +3393,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   <p><b>Eine Grenze:</b> MIDI überträgt, welche Taste du drückst, aber nicht mit welchem Finger. Die App kann deinen Fingersatz also nicht prüfen. Sie misst stattdessen, ob du an Lagenwechseln zögerst. Schau ab und zu selbst auf deine Hand.</p></section>`;
   }
   function lesson(l) {
-    V.from = l.id;
+    V2.from = l.id;
     const n = LESSONS.findIndex((x) => x.id === l.id), nx = LESSONS[n + 1], ok = lessonDone(l), nd = (l.d || []).findIndex((_, i) => !passed(`d:${l.id}:${i}`));
     return `<section class="wrap les"><a class="up" href="#pfad">${icon("back")} ${esc(l.unit.title)}</a><h1>${esc(l.title)}</h1>
   <div class="two"><div class="fig">${figure(l.fig, S().names)}${l.fig.to ? '<p class="mut">Ausgefüllt: jetzige Lage. Gestrichelt: die nächste.</p>' : ""}</div><div>${l.text.map((t) => `<p>${esc(t)}</p>`).join("")}${l.tip ? `<p class="tip">${esc(l.tip)}</p>` : ""}</div></div>
@@ -3368,7 +3409,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     const seq = q.seq.split(" ").map((x) => {
       const [k, f] = x.split("/");
       return { p: parsePitch(k), f };
-    }), ask = seq.find((x) => x.f === "?"), ps = seq.map((x) => x.p), a = V.quiz?.[l.id + i], right = a === q.a;
+    }), ask = seq.find((x) => x.f === "?"), ps = seq.map((x) => x.p), a = V2.quiz?.[l.id + i], right = a === q.a;
     const keys = {};
     seq.slice(0, seq.indexOf(ask)).forEach((x) => {
       if (x.f && x.f !== "?") {
@@ -3383,7 +3424,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   <p class="ans" aria-live="polite">${a ? right ? `<b>Genau.</b> ${esc(q.w)}` : "Nicht ganz. Wohin geht es nach diesem Ton weiter?" : `${q.hand === "R" ? "Rechte" : "Linke"} Hand. Tippe den Finger an.`}</p></div>${keyboardSvg({ lo: Math.min(...ps) - 1, hi: Math.max(...ps) + 1, groups: [{ hand: q.hand, keys }], mark: ask.p, names: S().names, label: "Klaviatur zur Frage" })}</div></details>`;
   }
   function stuecke() {
-    if (V.arg && song(V.arg)) return songPage(V.arg);
+    if (V2.arg && song(V2.arg)) return songPage(V2.arg);
     const own = raws().filter((s) => !s.builtin), tile = (s) => {
       const n = s.builtin ? LEVEL[s.level] : `${s.notes.length} Noten`;
       return `<button class="row" data-a="song" data-id="${esc(s.id)}"><span><b>${esc(s.title)}</b><small>${esc([s.by, n].filter(Boolean).join(", "))}</small></span>${icon("play")}</button>`;
@@ -3401,7 +3442,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       const ok = passed(cell(id, i, x[0])), nw = nc && nc[0] === i && nc[1] === x[0], b = db().items[cell(id, i, x[0])]?.best;
       return `<td><button data-a="cell" data-id="${esc(id)}" data-i="${i}" data-k="${x[0]}" class="${ok ? "ok" : nw ? "now" : ""}" aria-label="${secName(s, i)}, ${x[1]}${ok ? ", geschafft" : ""}">${ok ? icon("check") : b ? Math.round(b * 100) + " %" : nw ? icon("play") : ""}</button></td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>
-  ${s.builtin ? "" : `<p class="foot"><button class="tb${V.del === id ? " del" : ""}" data-a="del" data-id="${esc(id)}">${V.del === id ? "Wirklich löschen?" : "Stück löschen"}</button></p>`}</section>`;
+  ${s.builtin ? "" : `<p class="foot"><button class="tb${V2.del === id ? " del" : ""}" data-a="del" data-id="${esc(id)}">${V2.del === id ? "Wirklich löschen?" : "Stück löschen"}</button></p>`}</section>`;
   }
   function importForm() {
     const r = pending;
@@ -3447,7 +3488,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   }
   var PAGE = 1;
   function fingersatz() {
-    const F = V.fs;
+    const F = V2.fs;
     if (!song(F.id)) F.id = "ode";
     const s = song(F.id);
     if (!s.hands.includes(F.hand)) F.hand = s.hands[0];
@@ -3484,7 +3525,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     });
     for (const n of ns) {
       const x = X(n.s), w = Math.max(20, X(n.e) - x - 2), h = Math.max(20, rh), y = Y(n.p) + rh / 2 - h / 2;
-      g += `<g class="nt ${n.h}${n.i === V.fs.note ? " sel" : ""}${n.f !== n.f2 && !n.printed ? " two" : ""}" data-a="note" data-n="${n.i}" tabindex="0" role="button" aria-label="${noteName(n.p, S().names, n.acc)}, Finger ${n.f}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><text x="${x + 10.5}" y="${y + h / 2 + 5.5}">${n.f}</text></g>`;
+      g += `<g class="nt ${n.h}${n.i === V2.fs.note ? " sel" : ""}${n.f !== n.f2 && !n.printed ? " two" : ""}" data-a="note" data-n="${n.i}" tabindex="0" role="button" aria-label="${noteName(n.p, S().names, n.acc)}, Finger ${n.f}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><text x="${x + 10.5}" y="${y + h / 2 + 5.5}">${n.f}</text></g>`;
     }
     return `<svg viewBox="0 0 ${W} ${H + 4}" style="min-width:${Math.min(W, 1400) * 0.7}px" class="rollsvg">${g}</svg>`;
   }
@@ -3509,7 +3550,7 @@ body.playing { overflow: hidden; background: var(--pet) }
   <label>Lautstärke<input type="range" id="se-vol" min="0" max="1" step="0.05" value="${s.vol}"></label>
   <label>Tonnamen${sel("se-names", s.names, [["de", "Deutsch: H und B"], ["en", "International: B und B♭"]])}</label>
   <label>Handgröße${sel("se-size", s.size, [["S", "Klein, Oktave knapp"], ["M", "Mittel"], ["L", "Groß, None bequem"]])}</label>
-  <div class="line"><span>Klaviertaste als Start und Pause<small>${s.remote ? `Gerade: ${noteName(s.remote, s.names)}${Math.floor(s.remote / 12) - 1}. Zweimal schnell drücken: von vorn.` : "Praktisch: die tiefste Taste, dann musst du nicht zum iPad greifen."}</small></span><button class="tb" type="button" data-a="learn">${V.learn ? "Taste drücken …" : s.remote ? "Ausschalten" : "Festlegen"}</button></div>
+  <div class="line"><span>Klaviertaste als Start und Pause<small>${s.remote ? `Gerade: ${noteName(s.remote, s.names)}${Math.floor(s.remote / 12) - 1}. Zweimal schnell drücken: von vorn.` : "Praktisch: die tiefste Taste, dann musst du nicht zum iPad greifen."}</small></span><button class="tb" type="button" data-a="learn">${V2.learn ? "Taste drücken …" : s.remote ? "Ausschalten" : "Festlegen"}</button></div>
   <h2>Sicherung</h2><p class="mut">Fortschritt und Stücke liegen nur in diesem Browser. So bringst du sie vom iPad auf den Laptop.</p>
   <div class="acts"><button class="tb" type="button" data-a="bkcopy">Kopieren</button><button class="tb" type="button" data-a="bksave">Als Datei</button><button class="tb" type="button" data-a="bkload">Einfügen und laden</button></div><textarea id="se-bk" rows="3" placeholder="Sicherung hier einfügen" aria-label="Sicherung"></textarea><p id="se-msg" aria-live="polite"></p>
   <div class="acts"><button class="go" value="ok">Schließen</button></div></form>`;
@@ -3529,7 +3570,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       app.hidden = false;
       document.body.classList.remove("playing");
       player = null;
-      V.quiz = {};
+      V2.quiz = {};
       render();
       resume(y);
     } });
@@ -3548,7 +3589,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (r.mode !== "tempo" || !r.whole || r.rate < 0.99) return r.mode === "warten" && r.acc >= 0.85 ? { next: true } : {};
       const was = passed(k), ok = r.acc >= 0.85;
       record(k, ok, r.acc);
-      return ok ? { ok, go: V.tab === "heute" && was ? null : afterDrill(l), note: was ? "Sitzt noch." : lessonDone(l) ? "Lektion geschafft. Morgen kommt sie zum Auffrischen." : "Übung geschafft." } : {};
+      return ok ? { ok, go: V2.tab === "heute" && was ? null : afterDrill(l), note: was ? "Sitzt noch." : lessonDone(l) ? "Lektion geschafft. Morgen kommt sie zum Auffrischen." : "Übung geschafft." } : {};
     } });
   }
   var inside = (q, r) => q.a > r.a - 0.01 && q.b < r.b + 0.01;
@@ -3581,14 +3622,14 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (!ok) record(cell(id, i, k), false, acc);
       const nx = nextCell(s, id), more = r.a < q.a - 0.01 || r.b > q.b + 0.01, on = nx && inside(s.sections[nx[0]], r) ? r : null;
       const where = nx && (on ? `Takt ${barSpan(s, barAt(s, r.a), barAt(s, r.b - 0.05), " bis ")}` : secName(s, nx[0]));
-      return { ok, go: ok && nx && !(V.tab === "heute" && was) ? ["Weiter", () => playCell(id, nx[0], nx[1], on)] : null, note: ok ? `${fields(n)}${nx ? ` Weiter geht es mit ${where}, ${stepsOf(s).find((x) => x[0] === nx[1])[1]}.` : " Alle Abschnitte sitzen."}` : `${more ? `${secName(s, i)}: ${Math.round(acc * 100)} %. ` : ""}Ab 90 % zählt das Feld.` };
+      return { ok, go: ok && nx && !(V2.tab === "heute" && was) ? ["Weiter", () => playCell(id, nx[0], nx[1], on)] : null, note: ok ? `${fields(n)}${nx ? ` Weiter geht es mit ${where}, ${stepsOf(s).find((x) => x[0] === nx[1])[1]}.` : " Alle Abschnitte sitzen."}` : `${more ? `${secName(s, i)}: ${Math.round(acc * 100)} %. ` : ""}Ab 90 % zählt das Feld.` };
     } });
   }
   var go = (tab, arg = null) => {
-    V.tab = tab;
-    V.arg = arg;
-    V.del = null;
-    V.quiz = {};
+    V2.tab = tab;
+    V2.arg = arg;
+    V2.del = null;
+    V2.quiz = {};
     const h = tab === "pfad" && arg ? arg === "quellen" ? "quellen" : "lektion-" + arg : arg ? "stueck-" + arg : tab;
     if (location.hash !== "#" + h) location.hash = h;
     else {
@@ -3604,8 +3645,8 @@ body.playing { overflow: hidden; background: var(--pet) }
   }
   function land() {
     scrollTo(0, 0);
-    if (V.tab !== "pfad" || V.arg) return;
-    const from = LESSONS.find((l) => l.id === V.from);
+    if (V2.tab !== "pfad" || V2.arg) return;
+    const from = LESSONS.find((l) => l.id === V2.from);
     reveal(from && !lessonDone(from) && document.querySelector(`.keys [data-l="${from.id}"]`) || document.querySelector(".keys .now"));
   }
   function resume(y) {
@@ -3628,16 +3669,16 @@ body.playing { overflow: hidden; background: var(--pet) }
       document.body.classList.remove("playing");
     }
     if (h === "quellen") {
-      V.tab = "pfad";
-      V.arg = "quellen";
+      V2.tab = "pfad";
+      V2.arg = "quellen";
     } else if (m) {
-      V.tab = m[1] === "lektion" ? "pfad" : "stuecke";
-      V.arg = m[2];
+      V2.tab = m[1] === "lektion" ? "pfad" : "stuecke";
+      V2.arg = m[2];
     } else {
-      V.tab = ["heute", "pfad", "stuecke", "fingersatz"].includes(h) ? h : "heute";
-      V.arg = null;
+      V2.tab = ["heute", "pfad", "stuecke", "fingersatz"].includes(h) ? h : "heute";
+      V2.arg = null;
     }
-    V.quiz = {};
+    V2.quiz = {};
     render();
     land();
   }
@@ -3664,39 +3705,39 @@ body.playing { overflow: hidden; background: var(--pet) }
     },
     quiz: (d) => {
       const l = LESSONS.find((x) => x.id === d.l), f = +d.f;
-      (V.quiz ||= {})[d.l + d.i] = f;
+      (V2.quiz ||= {})[d.l + d.i] = f;
       if (f === l.z[d.i].a) record(`z:${d.l}:${d.i}`, true, 1);
       keep();
     },
     fs: (d) => {
-      V.fs = { id: d.id, hand: "R", page: 0, note: null };
+      V2.fs = { id: d.id, hand: "R", page: 0, note: null };
       go("fingersatz");
     },
     fshand: (d) => {
-      V.fs.hand = d.h;
+      V2.fs.hand = d.h;
       keep();
     },
     fspage: (d) => {
-      V.fs.page += +d.d;
-      V.fs.note = null;
+      V2.fs.page += +d.d;
+      V2.fs.note = null;
       keep();
     },
     fsplay: () => {
-      const id = V.fs.id, q = song(id).sections[V.fs.page];
-      free(id, { a: q.a, b: q.b, hand: V.fs.hand, mode: "warten", rate: 0.75 });
+      const id = V2.fs.id, q = song(id).sections[V2.fs.page];
+      free(id, { a: q.a, b: q.b, hand: V2.fs.hand, mode: "warten", rate: 0.75 });
     },
     fsreset: () => {
-      delete db().fing[V.fs.id];
+      delete db().fing[V2.fs.id];
       save();
       keep();
     },
     note: (d) => {
-      V.fs.note = +d.n;
-      tone(song(V.fs.id).notes[d.n].p, 0.5);
+      V2.fs.note = +d.n;
+      tone(song(V2.fs.id).notes[d.n].p, 0.5);
       keep();
     },
     setf: (d) => {
-      setFinger(V.fs.id, +d.n, +d.f);
+      setFinger(V2.fs.id, +d.n, +d.f);
       keep();
     },
     impx: () => {
@@ -3704,8 +3745,8 @@ body.playing { overflow: hidden; background: var(--pet) }
       document.getElementById("imp").innerHTML = "";
     },
     del: (d) => {
-      if (V.del !== d.id) {
-        V.del = d.id;
+      if (V2.del !== d.id) {
+        V2.del = d.id;
         render();
         return;
       }
@@ -3721,11 +3762,11 @@ body.playing { overflow: hidden; background: var(--pet) }
         S().remote = 0;
         save();
       } else {
-        V.learn = !V.learn;
-        midi.on = V.learn ? (p, on) => {
+        V2.learn = !V2.learn;
+        midi.on = V2.learn ? (p, on) => {
           if (on) {
             S().remote = p;
-            V.learn = false;
+            V2.learn = false;
             midi.on = null;
             save();
             settings();
@@ -3797,7 +3838,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       return;
     }
     if (t.id === "fs-song") {
-      V.fs = { id: v, hand: "R", page: 0, note: null };
+      V2.fs = { id: v, hand: "R", page: 0, note: null };
       render();
       return;
     }
@@ -3810,7 +3851,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     }
   });
   addEventListener("dragover", (e) => {
-    if (V.tab === "stuecke") {
+    if (V2.tab === "stuecke") {
       e.preventDefault();
       document.getElementById("drop")?.classList.add("over");
     }
@@ -3819,7 +3860,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     if (!e.relatedTarget) document.getElementById("drop")?.classList.remove("over");
   });
   addEventListener("drop", (e) => {
-    if (V.tab !== "stuecke") return;
+    if (V2.tab !== "stuecke") return;
     e.preventDefault();
     document.getElementById("drop")?.classList.remove("over");
     const f = e.dataTransfer.files[0];

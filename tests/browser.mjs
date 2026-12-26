@@ -379,7 +379,7 @@ async function endless() {
   await p.click('[aria-label=Einstellungen]'); await p.selectOption('#se-out', 'Testklavier'); await p.click('text=Schließen'); const old = await items()
   await p.evaluate(() => { window.__app = { L: [], R: [], B: [] }; window.__out.send = ([c, n]) => { const w = window.__player; if (c === 0x90) window.__app[w.flow.at(w.state.t + 0.15).role].push(n) } })
   // Der Zufall wählt als zweite Schleife die Welle. Die hat weniger Noten je Takt, beim Anhalten muss also auch die Notenseite neu werden.
-  await p.evaluate(() => { let n = 0; Math.random = () => (n++ % 5 === 4 ? 0 : 0.9) })
+  await p.evaluate(() => { let n = 0; Math.random = () => (n++ === 1 ? 0 : 0.9) })
   await p.click('[data-a=endlos]'); await p.waitForSelector('.player'); await p.waitForTimeout(300); let a = await s(), b
   ok(!a.play && a.t === 0 && a.need.join() === '53,57,60' && /Spiel den ersten Griff/.test(await hint()), 'Endlos wartet auf den ersten Griff', await hint()); await p.pic('endlos')
   await p.evaluate(() => { for (const x of [50, 53, 57, 60]) { key(x); key(x, false) } key(53); key(57) }); await p.waitForTimeout(150); a = await s(); ok(!a.play && a.need.join() === '60', 'Ein halber Griff startet nicht, Suchen auch nicht', a.need)
@@ -391,7 +391,9 @@ async function endless() {
   await p.evaluate(() => { key(69); key(69, false) }); a = await s(); await p.evaluate(() => { key(68); key(68, false) }); b = await s(); ok(!a.extra && b.extra === 1, 'Die Hand der App mitspielen ist kein Fehler, eine falsche Taste schon', `${a.extra}, ${b.extra}`)
   // Der Roboter spielt alles, was dran ist. Links, rechts, zweimal beide, dann geht es gleich beidhändig weiter.
   await p.evaluate(() => { window.bot = true; const seen = new Set(); const f = () => { const w = window.__player; if (!w) return; const { groups, run, st, t } = w.state; if (window.bot && st.play) for (const g of groups) for (const n of g.notes) { const k = n.i + '/' + n.s + '/' + run.from; if (!seen.has(k) && !run.hit.has(n.i) && n.s > run.from - 0.02 && t >= n.s - 0.02 && t < n.s + 0.5) { seen.add(k); key(n.p); setTimeout(() => key(n.p, false), 60) } } setTimeout(f, 8) }; f() })
-  await rate(3); await until(() => window.__player.state.t > window.__player.flow.rounds[3]?.b - 3.3); await rate(1.4); b = await s()
+  // In dreifachem Tempo ist die Minute noch lange nicht um, also wechselt zuerst das Muster und nicht die Akkorde.
+  const top = x => p.evaluate(x => { window.__player.flow.top = x }, x)
+  await rate(3); await top(3); await until(() => window.__player.state.t > window.__player.flow.rounds[3]?.b - 3.3); await rate(1.4); await top(0.6); b = await s()
   ok(b.roles === 'LRBBB' && b.loops.join('') === '11112' && b.sign.join() === 'Welle', 'Erst links, dann rechts, dann beide, danach gleich beidhändig', `${b.roles} ${b.sign}`)
   const app = await p.evaluate(() => window.__app); ok(app.L.length === 32 && app.L.every(x => x > 61) && app.R.length === 12 && app.R.every(x => x < 63) && !app.B.length, 'Die App spielt genau die andere Hand', `${app.L.length}, ${app.R.length}, ${app.B.length}`)
   ok(b.hits > 105 && b.extra === 1 && b.play && await hint() === '', 'Der Strom läuft ohne Unterbrechung durch', `${b.hits} getroffen`); await p.pic('endlos-beide')
@@ -485,7 +487,8 @@ async function tune() {
   await p.waitForTimeout(300); b = await s(); await p.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 31000 }); a = await s(); await p.waitForTimeout(400); const idle = (await s()).used - a.used; await rush(1); await p.waitForTimeout(700); const busy = (await s()).used - a.used - idle; ok(idle < 0.05 && busy > 0.4, 'Eine halbe Minute ohne Taste: Die Übezeit steht, bis wieder eine kommt', `${idle.toFixed(2)} s, dann ${busy.toFixed(2)} s`)
   // Vorausspielen mit einem Akkord je Takt, über das Ende der Runde hinweg. Was die App dazwischen gehabt hätte, bleibt weg. Mehr als ein Dreiklang klingt nie auf einmal.
   await set('kind', 'chord'); await p.evaluate(() => { const send = window.__out.send; window.__at = []; window.__out.send = d => { if (d[0] === 0x90) window.__at.push(Math.round(window.__player.state.t * 50)); send.call(window.__out, d) } })
-  await rush(10); await p.evaluate(() => { key(73); key(73, false) }); await rush(10); b = await s(); const many = await p.evaluate(() => Math.max(...Object.values(Object.groupBy(window.__at, x => x)).map(x => x.length)))
+  await p.evaluate(() => { window.__player.flow.top = 0.4 }) // so langsam dauern zwei Runden schon fast eine Minute, dann wechseln die Akkorde und das Muster bleibt
+  await rush(10); await p.evaluate(() => { key(73); key(73, false) }); await rush(10); await p.evaluate(() => { window.__player.flow.top = 0.6 }); b = await s(); const many = await p.evaluate(() => Math.max(...Object.values(Object.groupBy(window.__at, x => x)).map(x => x.length)))
   ok(b.gi === 20 && b.hits === 60 && b.extra === 1 && b.play && /^R{5,}$/.test(b.roles) && many <= 3, 'Vorausspielen geht über Runden hinweg, ohne hängen zu bleiben und ohne Tonhaufen', `${b.gi} Griffe, ${b.roles}, höchstens ${many} Töne auf einmal`)
   await p.click('#pl-play'); ok(/^Pause\. Bisher 95 % auf Anhieb gefunden\. Spiel einfach weiter/.test(await hint()), 'Pause sagt auch beim Warten, wie es lief', await hint()); await rush(1); b = await s(); ok(b.play && b.gi === 21, 'und der nächste Griff setzt ihn ohne Umweg fort')
   // Mitten im Lauf umstellen: Er steht am Anfang der laufenden Runde, davor bleibt alles
@@ -501,6 +504,10 @@ async function tune() {
   await p.click('[data-p=exit]'); await start(); await set('hand', 'R'); await set('kind', 'note'); await set('kind', 'mix'); await set('hand', 'B') // über rechts und Einzeltöne landet man bei der Harfe
   const lie = () => p.evaluate(() => ['L', 'R'].map(window.__player.state.segAt).join()), step = async n => { await rush(n, '', 90); await p.waitForTimeout(60); return lie() }, name = (await s()).name
   const lies = [await lie(), await step(1), await step(6), await step(1)]; ok(/Harfe/.test(name) && lies.join(' ') === '0,0 0,0 0,0 1,1', 'Die haltende Hand bleibt liegen, bis sie wieder dran ist', `${name}: ${lies.join(' ')}`)
+  // Nach etwa einer Minute kommen andere Akkorde, und rechts spielt auch Finger 4
+  await set('hand', 'R'); await set('kind', 'note'); await p.evaluate(() => { Math.random = () => 0.5 }); await p.click('[data-p=exit]'); await start(); await rush(140, '', 8)
+  const w = await p.evaluate(() => { const { flow, song } = window.__player, { run } = window.__player.state; return { progs: flow.rounds.map(r => r.prog), sign: flow.sign(flow.rounds[4]), chords: [0, 1, 2, 3, 16, 17, 18, 19].map(i => flow.label(i, 'de')).join(' '), four: song.notes.filter(n => n.h === 'R' && n.f === 4 && run.hit.has(n.i)).length, extra: run.extra.length } })
+  ok(new Set(w.progs.slice(0, 4)).size === 1 && w.progs[4] !== w.progs[0] && w.sign.includes('Andere Akkorde') && w.chords !== 'F G Em Am F G Em Am', 'Nach vier Runden kommen andere Akkorde', w.chords); ok(w.four >= 8 && !w.extra, 'Finger 4 rechts ist dabei und zählt', `${w.four} Töne`); await p.pic('endlos-finger4')
   // Die Wahl überlebt Neuladen, steht aber nicht im Lernstand
   await set('hand', 'L'); await set('kind', 'chord'); await p.click('[data-rate="1"]'); const old = await p.evaluate(() => localStorage['klavier.v1']); await reload(p); await start(); a = await s()
   ok(await on() === 'Warten, Links, Akkorde' && a.roles === 'L' && await p.textContent('#pl-rate') === '65 bpm' && !/warten|chord/.test(old), 'Beim nächsten Mal ist alles noch eingestellt, außerhalb des Lernstands', `${await on()}, ${await p.textContent('#pl-rate')}`)

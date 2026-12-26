@@ -221,7 +221,7 @@ export function openPlayer(root, song, o) {
   }
   /** Hängt die nächste Runde an, sobald die Vorschau sie braucht. */
   function grow() {
-    const end = song.end, more = flow.next(t, score)
+    const end = song.end, more = flow.next(t, score, used)
     if (!more) return
     if (st.mode === 'tempo') Object.assign(more, { up: more.step > 0 && st.rate < flow.top, down: more.step < 0 })
     st.b = song.end; bunch(song.notes.slice(more.first)); refreshNeed(); paper(); log()
