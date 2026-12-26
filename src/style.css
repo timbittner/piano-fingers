@@ -11,7 +11,7 @@
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 72px }
 /* iOS zieht sonst die ganze Seite samt Kopfzeile seitwärts mit. Tabellen und Notenrolle scrollen weiter für sich. */
 html, body { overscroll-behavior-x: none } html:not(.zoomed), html:not(.zoomed) dialog { touch-action: pan-y pinch-zoom }
-.top nav, .scroll, .roll, .secs, dialog { overscroll-behavior-x: contain }
+.top nav, .scroll, .roll, .secs, .tune, dialog { overscroll-behavior-x: contain }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 Figtree, system-ui, sans-serif; overflow-x: clip }
 [hidden] { display: none !important }
 h1 { font-size: clamp(32px, 4.4vw, 46px); line-height: 1.08; font-weight: 700; margin: 0 0 12px; text-wrap: balance }
@@ -98,8 +98,14 @@ body.playing { overflow: hidden; background: var(--pet) }
 .ttl { flex: 1 1 60px; line-height: 1.2 } .ttl b, .ttl span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .ttl span { font-size: 14px; color: var(--mut) }
 .player .seg button { padding: 0 11px; font-size: 15px; color: #eef5f4 } .player .seg [aria-pressed=true] { color: #12292d } .player .tb { padding: 0 13px; font-size: 15px; white-space: nowrap } .player .tb[aria-pressed=true] { background: #f7f8f6; color: #12292d } .one { padding: 9px 12px; font-weight: 600; font-size: 15px; white-space: nowrap }
 .tempo, .run { display: flex; align-items: center } .run { gap: 4px } .tempo output { min-width: 56px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums } .player header .go { min-width: 108px; background: var(--felt); color: #fff }
-.player.flow .seg, .player.flow #pl-redo { display: none }
 .secs { display: flex; gap: 4px; padding: 6px 12px; background: #1c3e45; overflow-x: auto } .secs:empty { display: none } .secs button { border: 0; border-radius: 8px; background: #2f5d65; color: #eef5f4; min-height: 44px; min-width: 46px; padding: 0 10px; font-size: 14px; font-weight: 600; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px } .secs [aria-pressed=true] { background: #f7f8f6; color: #12292d }
+/* Taktleiste: ein Kästchen je Takt, helle sind gewählt, rote Griffe an beiden Enden */
+.strip { flex: 1; display: grid; gap: 8px; margin: 0 8px } .strip, .strip * { touch-action: none } .strip > div, .strip span, .secs .strip button { display: flex; gap: 1px } .strip > div { gap: 4px; height: 44px } .strip > div:not(:only-child) { height: 36px } .secs .strip button { padding: 0; min-width: 0; min-height: 0; background: none; align-items: stretch }
+.strip i { flex: 1; position: relative; display: grid; place-items: center; font-style: normal; font-size: 14px; font-weight: 600; background: #2f5d65; color: #eef5f4 } .strip i:first-of-type { border-radius: 7px 0 0 7px } .strip i:last-of-type { border-radius: 0 7px 7px 0 } .strip i:only-of-type { border-radius: 7px } .strip .on { background: #f7f8f6; color: #12292d }
+.tight button, .tight span { position: relative; padding-top: 14px !important } .tight b { position: absolute; top: -1px; left: 2px; font-size: 12px; line-height: 14px; color: #cfe0df }
+.strip .a::before, .strip .z::after { content: ''; position: absolute; z-index: 1; top: -4px; bottom: -5px; width: 14px; background: radial-gradient(circle 7px at 50% calc(100% - 7px), var(--felt) 94%, #0000) no-repeat, linear-gradient(var(--felt), var(--felt)) 50% 0 / 4px 100% no-repeat } .strip .a::before { left: -9px } .strip .z::after { right: -9px }
+/* Endlosmodus: Warten, Hände, Töne */
+.tune { display: flex; gap: 10px; padding: 5px 12px; background: #1c3e45; overflow-x: auto; scrollbar-width: none } .tune .seg { flex: none }
 .stage { flex: 1; position: relative; min-height: 0 } .stage canvas { position: absolute; inset: 0; touch-action: none } #pl-notes { width: 100%; flex: none; touch-action: none }
 .hint { position: absolute; left: 0; right: 0; top: 14px; margin: 0 auto; text-align: center; font-weight: 600; pointer-events: none; width: fit-content; max-width: calc(100% - 24px); padding: 6px 16px; border-radius: 16px; background: #17363ce6 } .hint:empty { display: none }
 .pick { position: absolute; z-index: 2; display: flex; gap: 4px; padding: 5px; border-radius: 16px; background: #f7f8f6; box-shadow: 0 8px 28px #0007 } .pick button { width: 46px; height: 48px; border: 0; border-radius: 11px; background: transparent; color: #17292d; font-size: 21px; font-weight: 700 } .pick .cur { box-shadow: inset 0 0 0 2px #9fb3b3 } .pick.R .on { background: #a3d4f7 } .pick.L .on { background: #ffc27a } .pick .auto { width: 64px; font-size: 15px; background: #dfeae8 } .pick.drag { pointer-events: none }

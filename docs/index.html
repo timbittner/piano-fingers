@@ -22,7 +22,7 @@
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 72px }
 /* iOS zieht sonst die ganze Seite samt Kopfzeile seitwärts mit. Tabellen und Notenrolle scrollen weiter für sich. */
 html, body { overscroll-behavior-x: none } html:not(.zoomed), html:not(.zoomed) dialog { touch-action: pan-y pinch-zoom }
-.top nav, .scroll, .roll, .secs, dialog { overscroll-behavior-x: contain }
+.top nav, .scroll, .roll, .secs, .tune, dialog { overscroll-behavior-x: contain }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 Figtree, system-ui, sans-serif; overflow-x: clip }
 [hidden] { display: none !important }
 h1 { font-size: clamp(32px, 4.4vw, 46px); line-height: 1.08; font-weight: 700; margin: 0 0 12px; text-wrap: balance }
@@ -109,8 +109,14 @@ body.playing { overflow: hidden; background: var(--pet) }
 .ttl { flex: 1 1 60px; line-height: 1.2 } .ttl b, .ttl span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .ttl span { font-size: 14px; color: var(--mut) }
 .player .seg button { padding: 0 11px; font-size: 15px; color: #eef5f4 } .player .seg [aria-pressed=true] { color: #12292d } .player .tb { padding: 0 13px; font-size: 15px; white-space: nowrap } .player .tb[aria-pressed=true] { background: #f7f8f6; color: #12292d } .one { padding: 9px 12px; font-weight: 600; font-size: 15px; white-space: nowrap }
 .tempo, .run { display: flex; align-items: center } .run { gap: 4px } .tempo output { min-width: 56px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums } .player header .go { min-width: 108px; background: var(--felt); color: #fff }
-.player.flow .seg, .player.flow #pl-redo { display: none }
 .secs { display: flex; gap: 4px; padding: 6px 12px; background: #1c3e45; overflow-x: auto } .secs:empty { display: none } .secs button { border: 0; border-radius: 8px; background: #2f5d65; color: #eef5f4; min-height: 44px; min-width: 46px; padding: 0 10px; font-size: 14px; font-weight: 600; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px } .secs [aria-pressed=true] { background: #f7f8f6; color: #12292d }
+/* Taktleiste: ein Kästchen je Takt, helle sind gewählt, rote Griffe an beiden Enden */
+.strip { flex: 1; display: grid; gap: 8px; margin: 0 8px } .strip, .strip * { touch-action: none } .strip > div, .strip span, .secs .strip button { display: flex; gap: 1px } .strip > div { gap: 4px; height: 44px } .strip > div:not(:only-child) { height: 36px } .secs .strip button { padding: 0; min-width: 0; min-height: 0; background: none; align-items: stretch }
+.strip i { flex: 1; position: relative; display: grid; place-items: center; font-style: normal; font-size: 14px; font-weight: 600; background: #2f5d65; color: #eef5f4 } .strip i:first-of-type { border-radius: 7px 0 0 7px } .strip i:last-of-type { border-radius: 0 7px 7px 0 } .strip i:only-of-type { border-radius: 7px } .strip .on { background: #f7f8f6; color: #12292d }
+.tight button, .tight span { position: relative; padding-top: 14px !important } .tight b { position: absolute; top: -1px; left: 2px; font-size: 12px; line-height: 14px; color: #cfe0df }
+.strip .a::before, .strip .z::after { content: ''; position: absolute; z-index: 1; top: -4px; bottom: -5px; width: 14px; background: radial-gradient(circle 7px at 50% calc(100% - 7px), var(--felt) 94%, #0000) no-repeat, linear-gradient(var(--felt), var(--felt)) 50% 0 / 4px 100% no-repeat } .strip .a::before { left: -9px } .strip .z::after { right: -9px }
+/* Endlosmodus: Warten, Hände, Töne */
+.tune { display: flex; gap: 10px; padding: 5px 12px; background: #1c3e45; overflow-x: auto; scrollbar-width: none } .tune .seg { flex: none }
 .stage { flex: 1; position: relative; min-height: 0 } .stage canvas { position: absolute; inset: 0; touch-action: none } #pl-notes { width: 100%; flex: none; touch-action: none }
 .hint { position: absolute; left: 0; right: 0; top: 14px; margin: 0 auto; text-align: center; font-weight: 600; pointer-events: none; width: fit-content; max-width: calc(100% - 24px); padding: 6px 16px; border-radius: 16px; background: #17363ce6 } .hint:empty { display: none }
 .pick { position: absolute; z-index: 2; display: flex; gap: 4px; padding: 5px; border-radius: 16px; background: #f7f8f6; box-shadow: 0 8px 28px #0007 } .pick button { width: 46px; height: 48px; border: 0; border-radius: 11px; background: transparent; color: #17292d; font-size: 21px; font-weight: 700 } .pick .cur { box-shadow: inset 0 0 0 2px #9fb3b3 } .pick.R .on { background: #a3d4f7 } .pick.L .on { background: #ffc27a } .pick .auto { width: 64px; font-size: 15px; background: #dfeae8 } .pick.drag { pointer-events: none }
@@ -572,13 +578,13 @@ body.playing { overflow: hidden; background: var(--pet) }
     const idx = notes.map((_, i) => i).sort((a, b) => notes[a].s - notes[b].s || notes[a].p - notes[b].p);
     const out = [];
     for (const i of idx) {
-      const n = notes[i], last = out[out.length - 1];
-      if (last && n.s - last.s <= 0.03) {
-        if (last.idx.some((j) => notes[j].p === n.p)) {
-          last.dup.push(i);
+      const n = notes[i], last2 = out[out.length - 1];
+      if (last2 && n.s - last2.s <= 0.03) {
+        if (last2.idx.some((j) => notes[j].p === n.p)) {
+          last2.dup.push(i);
           continue;
         }
-        last.idx.push(i);
+        last2.idx.push(i);
       } else out.push({ s: n.s, idx: [i], dup: [] });
     }
     for (const o of out) {
@@ -804,13 +810,13 @@ body.playing { overflow: hidden; background: var(--pet) }
       const { k, d } = reach(hand, { x, f: g }, { x: y, f: n.f }), s = S2[k];
       return d >= Math.max(1, s[1]) && (d <= s[4] || Math.abs(p - n.p) === 2);
     };
-    const fits = (keys, ns) => ns.every((n) => Object.entries(keys).every(([g, p]) => pair(+g, p, n)));
+    const fits2 = (keys, ns) => ns.every((n) => Object.entries(keys).every(([g, p]) => pair(+g, p, n)));
     sl.forEach((o, si) => {
       const ns = o.idx.map((i) => ({ i, p: notes[i].p, f: fingers[i], s: notes[i].s, e: notes[i].e }));
       const all = o.idx.concat(o.dup), end = Math.max(...all.map((i) => notes[i].e));
-      if (seg && fits(seg.keys, ns)) {
+      if (seg && fits2(seg.keys, ns)) {
         let keep2 = true;
-        if (!fits(seg.hold, ns)) {
+        if (!fits2(seg.hold, ns)) {
           const own = ns.some((n) => seg.hold[n.f]);
           if (own && Object.keys(seg.keys).length >= 3) keep2 = false;
           else {
@@ -836,7 +842,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       ns.forEach((n) => {
         seg.keys[n.f] = n.p;
       });
-      if (a.length === 1 && o.s - a[0].e < 0.25 && !seg.keys[a[0].f] && fits({ [a[0].f]: a[0].p }, ns)) seg.hold = { [a[0].f]: a[0].p };
+      if (a.length === 1 && o.s - a[0].e < 0.25 && !seg.keys[a[0].f] && fits2({ [a[0].f]: a[0].p }, ns)) seg.hold = { [a[0].f]: a[0].p };
       out.push(seg);
     });
     out.forEach((q, i) => {
@@ -1113,7 +1119,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       const by = {}, tied = {};
       [...part.children].filter((m) => m.tagName === "measure").forEach((m, mi) => {
         const st = t2;
-        let cur = t2, last = t2, max = t2;
+        let cur = t2, last2 = t2, max = t2;
         for (const e of m.children) {
           if (e.tagName === "attributes") {
             div = num(e, "divisions", div);
@@ -1136,14 +1142,14 @@ body.playing { overflow: hidden; background: var(--pet) }
             if (en && en.getAttribute("type") !== "start") q.stop = true;
           } else if (e.tagName === "note") {
             if (e.querySelector("grace")) continue;
-            if (!e.querySelector("chord")) last = cur;
+            if (!e.querySelector("chord")) last2 = cur;
             const pc = e.querySelector("pitch");
             if (pc) {
               const p = STEP[pc.querySelector("step").textContent.toLowerCase()] + num(pc, "alter", 0) + 12 * (num(pc, "octave", 4) + 1);
               const staff = num(e, "staff", 1), k = staff + ":" + p, ties = [...e.querySelectorAll("tie")].map((x) => x.getAttribute("type"));
               if (ties.includes("stop") && tied[k]) tied[k].d += d;
               else {
-                const n = { p, m: mi, o: last - st, d };
+                const n = { p, m: mi, o: last2 - st, d };
                 const f = num(e, "fingering", 0);
                 if (f >= 1 && f <= 5) n.lock = f;
                 (by[staff] ||= []).push(n);
@@ -1349,8 +1355,21 @@ body.playing { overflow: hidden; background: var(--pet) }
     d.setDate(d.getDate() + n);
     return day(d);
   };
+  var last = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("klavier.zuletzt")) || {};
+    } catch {
+      return {};
+    }
+  })();
+  var saveLast = () => {
+    try {
+      localStorage.setItem("klavier.zuletzt", JSON.stringify(last));
+    } catch {
+    }
+  };
   var STEPS2 = [1, 3, 7, 16, 35];
-  function record(id, ok, acc) {
+  function record(id, ok, acc, keep2 = true) {
     const it = mem.items[id] ||= { n: -1, best: 0 };
     it.best = Math.max(it.best, acc);
     it.last = day();
@@ -1361,7 +1380,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       it.n = 0;
       it.due = plusDays(1);
     }
-    save();
+    if (keep2) save();
     return it;
   }
   var passed = (id) => (mem.items[id]?.n ?? -1) >= 0;
@@ -1561,6 +1580,154 @@ body.playing { overflow: hidden; background: var(--pet) }
     return keyboardSvg({ lo: Math.min(...all) - 1, hi: Math.max(...all) + 1, groups, move, names, label: `${fig.hand === "R" ? "Rechte" : "Linke"} Hand: ${Object.entries(A).map(([f, p]) => `Finger ${f} auf ${noteName(p, names)}`).join(", ")}` });
   }
 
+  // src/stream.js
+  var BPM = 100;
+  var Q = 60 / BPM;
+  var BAR = 4 * Q;
+  var LEAD = 3.5;
+  var GOOD = 0.85;
+  var POOR = 0.6;
+  var KEYS = [{ n: "F", root: 5, acc: -1 }, { n: "C", root: 0, acc: 0 }, { n: "G", root: 7, acc: 1 }];
+  var PROGS = [[[5], [7], [4, 1], [9, 1]], [[0], [7], [9, 1], [5]]];
+  var TEX = [
+    { n: "Harfe", L: "x-------", R: "01210121" },
+    { n: "Alberti-Bass", L: "02120212", R: "x-------" },
+    { n: "Welle", L: "012.....", R: "...01210" },
+    { n: "Spiegel", L: "01210121", R: "21012101" },
+    { n: "Parallel", L: "01210121", R: "01210121" },
+    { n: "Choral", L: "x---x---", R: "x---x---" },
+    { n: "Wechselschlag", L: "x-..x-..", R: "..x-..x-" },
+    { n: "Puls", L: "x-------", R: "x-x-x-x-" },
+    { n: "Um-pa", L: "0-o-0-o-", R: "x---x---" }
+  ];
+  var beats = (t) => [...t].flatMap((c, i) => c === "-" || c === "." ? [] : [{ at: i / 2, q: (/^-*/.exec(t.slice(i + 1))[0].length + 1) / 2, vs: { x: [0, 1, 2], o: [1, 2] }[c] || [+c] }]);
+  var sort = (t) => /[012]/.test(t) ? /[xo]/.test(t) ? "mix" : "note" : "chord";
+  var HANDS = [["auto", "Auto"], ["L", "Links"], ["B", "Beide"], ["R", "Rechts"]];
+  var KINDS = [["note", "Einzeltöne"], ["chord", "Akkorde"], ["mix", "Gemischt"]];
+  var GRIP = { L: [[5, 3, 1], [5, 3, 1], [5, 2, 1]], R: [[1, 3, 5], [1, 2, 5], [1, 3, 5]] };
+  var WHO = { L: "Nur links", R: "Nur rechts", B: "Beide Hände" };
+  var laid = {};
+  function lay(key, prog) {
+    if (laid[[key, prog]]) return laid[[key, prog]];
+    const shapes = PROGS[prog].map(([d, min]) => [0, 1, 2].flatMap((inv) => [24, 36, 48].map((o) => {
+      const r = KEYS[key].root + d + o;
+      return { inv, p: [r, r + (min ? 3 : 4), r + 7].map((p, i) => i < inv ? p + 12 : p).sort((a, b) => a - b) };
+    })).filter((c) => c.p[0] >= 46 && c.p[2] <= 63));
+    const far = (a, b) => a.p.reduce((s, x, i) => s + Math.abs(x - b.p[i]), 0);
+    const edge = (c) => 6 * (isBlack(c.p[0]) + isBlack(c.p[2])) + Math.abs(c.p[0] - 52) / 100;
+    let best = { c: Infinity };
+    const walk = (path, c) => {
+      if (c >= best.c) return;
+      if (path.length < 4) {
+        for (const s of shapes[path.length]) walk([...path, s], c + edge(s) + (path.length ? far(path.at(-1), s) : 0));
+        return;
+      }
+      c += far(path[3], path[0]);
+      if (c < best.c) best = { c, path };
+    };
+    walk([], 0);
+    return laid[[key, prog]] = best.path;
+  }
+  function createStream({ size = "M", hand, kind, rnd = Math.random } = {}) {
+    const known = (list, x, other) => list.some(([k]) => k === x) ? x : other, wish = { hand: known(HANDS, hand, "auto"), kind: known(KINDS, kind, "mix") };
+    const all = KEYS.flatMap((_, k) => PROGS.flatMap((_2, p) => lay(k, p).flatMap((c) => c.p)));
+    const song2 = { title: "Endlos", by: "", bpm: BPM, meter: 4, beat: Q, pick: 0, hands: ["R", "L"], notes: [], bars: [], chords: [], sections: [], pos: { R: [], L: [] }, end: 0, lo: Math.min(...all) - 8, hi: Math.max(...all) + 12 };
+    const rounds = [];
+    const id = (r) => [r.key, r.prog, r.tex].join(), app2 = (r, h) => r.role !== "B" && r.role !== h;
+    const goal2 = () => wish.hand === "auto" ? "B" : wish.hand;
+    const fits2 = () => [...TEX.keys()].filter((i) => wish.kind === "mix" || ["L", "R"].every((h) => goal2() !== "B" && goal2() !== h || sort(TEX[i][h]) === wish.kind));
+    const cast = (sits) => sits || wish.hand !== "auto" ? { role: goal2(), queue: [] } : { role: "L", queue: ["R"] };
+    const grip = (c, h) => c.p.map((p, v) => ({ h, p: p + (h === "R" ? 12 : 0), f: GRIP[h][c.inv][v] }));
+    function add(r) {
+      const a = song2.bars.length * BAR, prev = rounds.at(-1), k = KEYS[r.key], tex = TEX[r.tex], shapes = lay(r.key, r.prog), fresh2 = [];
+      Object.assign(r, { a, b: a + 4 * BAR, first: song2.notes.length, bar: song2.bars.length, pos: { L: song2.pos.L.length, R: song2.pos.R.length } });
+      shapes.forEach((c, i) => {
+        const s = a + i * BAR, [d, min] = PROGS[r.prog][i], root = (k.root + d) % 12;
+        song2.bars.push(s);
+        song2.chords.push({ p: root, acc: isBlack(root) ? k.acc : 0, min });
+        for (const h of song2.hands) {
+          const g = grip(c, h);
+          for (const { at: at2, q, vs } of beats(tex[h])) for (const v of vs) {
+            const e = s + (at2 + q * 0.95) * Q;
+            fresh2.push({ ...g[v], bar: i, s: s + at2 * Q, e, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app2(r, h), ring: vs.length > 1 ? e : s + 0.97 * BAR });
+          }
+        }
+      });
+      fresh2.sort((x, y) => x.s - y.s || x.p - y.p).forEach((n, i) => {
+        n.i = r.first + i;
+      });
+      song2.notes.push(...fresh2);
+      for (const h of song2.hands) {
+        const on = prev && app2(prev, h) === app2(r, h) ? 1 : 0;
+        const ns = [...on ? [lay(prev.key, prev.prog)[3]] : [], ...shapes].flatMap((c, i) => grip(c, h).map((n) => ({ ...n, bar: i - on, s: a + (i - on) * BAR, e: a + (i - on + 1) * BAR - 0.01 })));
+        for (const p of positions(ns, ns.map((n) => n.f), h, size)) {
+          const bars = new Set(p.idx.map((i) => ns[i].bar)), mine = fresh2.filter((n) => n.h === h && bars.has(n.bar)), s = mine[0]?.s;
+          if (!mine.length) continue;
+          const at2 = song2.pos[h].push({ ...p, h, app: app2(r, h), notes: mine.map((n) => n.i), s, e: Math.max(...mine.map((n) => n.e)), move: bars.has(-1) ? null : p.move }) - 1;
+          for (const n of mine) Object.assign(n, { pos: at2, head: n.s - s < 0.031 });
+        }
+      }
+      song2.sections.push({ a, b: r.b, from: r.bar, to: r.bar + 3 });
+      song2.end = r.b;
+      rounds.push(r);
+      return r;
+    }
+    function open(r, sits, step) {
+      const loops = rounds.filter((q, i) => q.loop !== rounds[i - 1]?.loop), other = (n, x2) => [...Array(n).keys()].filter((i) => i !== x2);
+      const cost = (x2) => {
+        const ran = loops.filter((q) => id(q) === id(x2)), weak = ran.length === 1 && loops[ran[0].loop].step < 1;
+        return (weak ? -100 : 3 * ran.length) + 2 * (x2.dim === r.dim) + rnd();
+      };
+      const [, x] = [
+        ...r.prog ? [] : other(KEYS.length, r.key).filter((k) => Math.abs(k - r.key) === 1).map((key) => ({ dim: "key", key })),
+        ...other(PROGS.length, r.prog).map((prog) => ({ dim: "prog", prog })),
+        ...fits2().filter((i) => i !== r.tex).map((tex) => ({ dim: "tex", tex }))
+      ].map((x2) => ({ key: r.key, prog: r.prog, tex: r.tex, ...x2 })).map((x2) => [cost(x2), x2]).reduce((p, q) => q[0] < p[0] ? q : p);
+      return add({ ...x, loop: r.loop + 1, step, both: 0, bad: 0, ...cast(sits) });
+    }
+    function next(t, score) {
+      const r = rounds.at(-1), p = rounds.at(-2);
+      if (!r) return add({ key: 1, prog: 0, tex: fits2()[0], dim: "", loop: 1, step: 0, both: 0, bad: 0, ...cast(false) });
+      if (t < song2.end - LEAD) return null;
+      const { acc, L, R } = score(p?.loop === r.loop && p.role === r.role ? r.a - LEAD : r.a);
+      const aim = r.role === goal2(), good = !r.fell && acc >= GOOD, poor = !!r.fell || acc < POOR, both = r.both + aim, bad = r.bad + poor;
+      if (bad > 2) return open(r, false, -1);
+      if (aim && !poor && both > 1 && (good || both > 3)) return open(r, good, good && !bad ? 1 : 0);
+      const role = !aim ? poor ? r.role : r.queue[0] || "B" : !poor || wish.hand !== "auto" ? goal2() : L < R ? "L" : "R";
+      return add({ ...r, fell: false, up: false, down: false, step: 0, both, bad, role, queue: aim || poor ? r.queue : r.queue.slice(1) });
+    }
+    function back(x) {
+      while (rounds.at(-1).a > Math.max(0, x) + 0.02) drop();
+      return rounds.at(-1);
+    }
+    function drop() {
+      const r = rounds.pop();
+      song2.notes.length = r.first;
+      song2.bars.length = song2.chords.length = r.bar;
+      song2.sections.pop();
+      song2.end = r.a;
+      for (const h of song2.hands) song2.pos[h].length = r.pos[h];
+    }
+    function want(o, x) {
+      Object.assign(wish, o);
+      const r = back(x), tex = fits2().includes(r.tex) ? r.tex : fits2()[0];
+      drop();
+      return add({ key: r.key, prog: r.prog, tex, dim: tex === r.tex ? "" : "tex", loop: (rounds.at(-1)?.loop ?? 0) + 1, step: 0, both: 0, bad: 0, ...cast(false) });
+    }
+    const label = (i, names) => {
+      const { p, acc, min } = song2.chords[i];
+      return noteName(p, names, acc) + (min ? "m" : "");
+    };
+    const at = (t) => rounds.findLast((r) => r.a <= t + 0.02) || rounds[0];
+    const name = (r) => `${KEYS[r.key].n}-Dur, ${TEX[r.tex].n}`;
+    function sign2(r) {
+      const p = rounds[rounds.indexOf(r) - 1], what = p && p.loop !== r.loop && { key: KEYS[r.key].n + "-Dur", prog: "Andere Akkorde", tex: TEX[r.tex].n }[r.dim];
+      return [what, p?.role !== r.role && WHO[r.role], r.up ? "Schneller" : r.down && "Langsamer"].filter(Boolean);
+    }
+    next();
+    return { song: song2, rounds, wish, want, next, back, at, name, sign: sign2, label, top: 0.6 };
+  }
+
   // src/player.js
   var COL = {
     stage: "#21474e",
@@ -1623,8 +1790,8 @@ body.playing { overflow: hidden; background: var(--pet) }
   var PAD = 24;
   function pages(song2, a, b, W) {
     const room = W - X0 - PAD - Math.max(34, Math.min(110, W * 0.08));
-    const on = song2.notes.map((n) => n.s).filter((s, i, all) => !i || s - all[i - 1] > 0.031), beats = pulse(song2).map((q) => q[0]);
-    const inside = (xs, a2, b2) => xs.filter((x2) => x2 > a2 + 0.05 && x2 < b2 - 0.05);
+    const on = song2.notes.map((n) => n.s).filter((s, i, all) => !i || s - all[i - 1] > 0.031), beats2 = pulse(song2).map((q) => q[0]);
+    const inside2 = (xs, a2, b2) => xs.filter((x2) => x2 > a2 + 0.05 && x2 < b2 - 0.05);
     const first = (x2) => {
       let i = 0, j = on.length;
       while (i < j) {
@@ -1641,9 +1808,9 @@ body.playing { overflow: hidden; background: var(--pet) }
     };
     const cut = (a2, b2) => {
       if ((b2 - a2) * need(a2, b2) <= room) return [[a2, b2]];
-      const sec = inside(song2.sections.map((s) => s.a), a2, b2);
+      const sec = inside2(song2.sections.map((s) => s.a), a2, b2);
       if (sec.length) return [a2, ...sec].flatMap((x2, i) => cut(x2, sec[i] ?? b2));
-      const at = [song2.bars, beats].map((xs) => inside(xs, a2, b2)).find((xs) => xs.length), off = (x2) => Math.abs(x2 - (a2 + b2) / 2);
+      const at = [song2.bars, beats2].map((xs) => inside2(xs, a2, b2)).find((xs) => xs.length), off = (x2) => Math.abs(x2 - (a2 + b2) / 2);
       if (!at) return [[a2, b2]];
       const m = at.reduce((p, q) => off(q) < off(p) + 0.01 ? q : p);
       return [...cut(a2, m), ...cut(m, b2)];
@@ -1667,7 +1834,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       play: false,
       repeat: false
     };
-    let t = st.a - 0.8, tv = t, W = 0, H = 0, G = null, kh = 0, dead = false, raf = 0, last = 0;
+    let t = st.a - 0.8, tv = t, W = 0, H = 0, G = null, kh = 0, dead = false, raf = 0, last2 = 0;
     let tail = 0, groups = [], gi = 0, ev = 0, clicks = [], ci = 0, run = null, flash = [], tags = [], handPos = {}, need = /* @__PURE__ */ new Set(), used = 0;
     const down = /* @__PURE__ */ new Map(), pointers = /* @__PURE__ */ new Map();
     let follow = null;
@@ -1678,20 +1845,22 @@ body.playing { overflow: hidden; background: var(--pet) }
     let slip = 0, fade = 8;
     let pg = [], cam = null;
     const flow = o.flow;
-    let round = null, done = 0, fell = false;
+    let round = null, done = 0, why2 = "";
+    let sw = null, swept = false;
+    let touched = 0;
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    root.innerHTML = `<section class="player${flow ? " flow" : ""}" aria-label="Spieler">
+    const seg = (name, key, list) => `<div class="seg" role="group" aria-label="${name}">${list.map(([k, n]) => `<button data-${key}="${k}" class="h${k}">${n}</button>`).join("")}</div>`;
+    root.innerHTML = `<section class="player" aria-label="Spieler">
     <header>
       <button class="ib" data-p="exit" aria-label="Zurück">${icon("back")}</button>
       <div class="ttl"><b>${esc(o.title || song2.title)}</b><span id="pl-sub"></span></div>
-      <div class="seg" role="group" aria-label="Modus">${[["hoeren", "Vorspielen"], ["warten", "Warten"], ["tempo", "Im Tempo"]].map(([k, n]) => `<button data-mode="${k}">${n}</button>`).join("")}</div>
-      <div class="seg" role="group" aria-label="Hände">${song2.hands.length > 1 ? [["L", "Links"], ["B", "Beide"], ["R", "Rechts"]].map(([k, n]) => `<button data-hand="${k}" class="h${k}">${n}</button>`).join("") : `<span class="one">${song2.hands[0] === "R" ? "Rechte Hand" : "Linke Hand"}</span>`}</div>
+      ${flow ? "" : seg("Modus", "mode", [["hoeren", "Vorspielen"], ["warten", "Warten"], ["tempo", "Im Tempo"]]) + (song2.hands.length > 1 ? seg("Hände", "hand", [["L", "Links"], ["B", "Beide"], ["R", "Rechts"]]) : `<div class="seg"><span class="one">${song2.hands[0] === "R" ? "Rechte Hand" : "Linke Hand"}</span></div>`)}
       <div class="tempo"><button class="ib" data-rate="-1" aria-label="Langsamer">${icon("minus")}</button><output id="pl-rate"></output><button class="ib" data-rate="1" aria-label="Schneller">${icon("plus")}</button></div>
       <button class="tb" data-p="aid" id="pl-aid"></button>
       <button class="tb" data-p="staff" id="pl-staff">Noten</button>
-      <div class="run"><button class="ib" data-p="redo" id="pl-redo" aria-label="Von vorn" title="Von vorn (R)">${icon("redo")}</button><button class="go" data-p="play" id="pl-play"></button></div>
+      <div class="run">${flow ? "" : `<button class="ib" data-p="redo" id="pl-redo" aria-label="Von vorn" title="Von vorn (R)">${icon("redo")}</button>`}<button class="go" data-p="play" id="pl-play"></button></div>
     </header>
-    <nav class="secs" aria-label="Abschnitte" id="pl-secs"></nav>
+    ${flow ? `<div class="tune">${seg("Modus", "mode", [["warten", "Warten"], ["tempo", "Im Tempo"]])}${seg("Hände", "hand", HANDS)}${seg("Töne", "kind", KINDS)}</div>` : '<nav class="secs" aria-label="Takte" id="pl-secs"></nav>'}
     <canvas id="pl-notes" height="0" aria-label="Notenseite. Wischen blättert, Antippen setzt den roten Strich."></canvas>
     <div class="stage"><canvas id="pl-stage" aria-label="Fallende Noten über der Klaviatur"></canvas><p class="hint" id="pl-hint" aria-live="polite"></p><div class="pick" id="pl-pick" role="group" aria-label="Finger wählen" hidden></div></div>
     <div id="pl-res"></div>
@@ -1704,7 +1873,11 @@ body.playing { overflow: hidden; background: var(--pet) }
     const due2 = (n) => n.s >= since() - 0.02 && n.s < st.b - 0.02;
     function layout() {
       const box = cv.parentElement.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
-      W = box.width;
+      if (W !== box.width) {
+        W = box.width;
+        row();
+        ui();
+      }
       H = box.height;
       cv.width = W * d;
       cv.height = H * d;
@@ -1777,7 +1950,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (goal2 != null) resume2();
       else if (!run || run.done) reset();
       st.play = run.on = true;
-      last = 0;
+      last2 = 0;
       ui();
     }
     const toggle = () => {
@@ -1787,7 +1960,8 @@ body.playing { overflow: hidden; background: var(--pet) }
     };
     function pause() {
       if (flow) {
-        halt(song2.bars[barAt(song2, Math.max(t, run.from))]);
+        why2 = "";
+        halt(here());
         return;
       }
       st.play = false;
@@ -1814,7 +1988,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     };
     const bpm = () => Math.round(st.rate * 100);
     function step(dt) {
-      used += dt;
+      if (st.mode !== "warten" || !groups[gi]?.at || performance.now() - Math.max(groups[gi].at, touched) < 3e4) used += dt;
       const prev = t;
       let nt = t + dt * st.rate;
       if (st.mode === "warten") {
@@ -1830,12 +2004,13 @@ body.playing { overflow: hidden; background: var(--pet) }
         ci++;
       }
       while (ev < song2.notes.length && song2.notes[ev].s <= t + 0.03 * st.rate) {
-        const n = song2.notes[ev++];
+        const n = song2.notes[ev++], late = Math.max(0, t - n.s);
         if (n.s >= st.b - 0.02) {
           ev = song2.notes.length;
           break;
         }
-        if (st.mode === "hoeren" || !mine(n) && song2.hands.length > 1) tone(n.p, Math.max(0.08, ((n.ring ?? n.e) - n.s) / st.rate), st.mode === "hoeren" ? 0.7 : 0.4, Math.max(0, (n.s - t) / st.rate));
+        if (late > 0.15 && n.e <= t) continue;
+        if (st.mode === "hoeren" || !mine(n) && song2.hands.length > 1) tone(n.p, Math.max(0.08, ((n.ring ?? n.e) - n.s - late) / st.rate), st.mode === "hoeren" ? 0.7 : 0.4, Math.max(0, (n.s - t) / st.rate));
       }
       if (st.mode === "tempo") for (const g of groups) {
         if (g.s > t - 0.25 * st.rate) break;
@@ -1851,10 +2026,12 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (over) finish();
     }
     function score(a) {
-      const sum = { B: [0, 0], L: [0, 0], R: [0, 0] };
-      for (const n of song2.notes) if (mine(n) && n.s > a - 0.02 && (run.hit.has(n.i) || run.miss.has(n.i))) for (const k of ["B", n.h]) {
-        sum[k][0] += run.hit.has(n.i) ? 1 : run.why.has(n.i) ? 0.5 : 0;
-        sum[k][1]++;
+      const sum = { B: [0, 0], L: [0, 0], R: [0, 0] }, slips = new Set(run.extra.filter((e) => e.h).flatMap((e) => ["B" + e.t, e.h + e.t]));
+      for (const g of groups) if (g.s > a - 0.02) {
+        for (const n of g.notes) if (run.hit.has(n.i) || run.miss.has(n.i)) for (const k of ["B", n.h]) {
+          sum[k][0] += !run.hit.has(n.i) ? run.why.has(n.i) ? 0.5 : 0 : slips.has(k + g.s) ? 0 : g.lat > 2e3 ? 0.5 : 1;
+          sum[k][1]++;
+        }
       }
       sum.B[1] += run.extra.filter((e) => e.k === "wrong" && e.t > a - 0.02).length / 2;
       const [acc, L, R] = ["B", "L", "R"].map((k) => sum[k][0] / sum[k][1]);
@@ -1863,9 +2040,10 @@ body.playing { overflow: hidden; background: var(--pet) }
     function grow() {
       const end = song2.end, more = flow.next(t, score);
       if (!more) return;
-      more.up = more.step > 0 && st.rate < flow.top;
+      if (st.mode === "tempo") Object.assign(more, { up: more.step > 0 && st.rate < flow.top, down: more.step < 0 });
       st.b = song2.end;
       bunch(song2.notes.slice(more.first));
+      refreshNeed();
       paper();
       log();
       clicks.push(...pulse(song2).filter((q) => q[0] > end - 0.02).map(([q, k]) => [q, k === 0]));
@@ -1875,13 +2053,13 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (r !== round) {
         round = r;
         if (r.up) pace(Math.min(flow.top, st.rate + 0.05));
-        if (r.step < 0) pace(st.rate - 0.05);
+        if (r.down) pace(st.rate - 0.05);
         ui();
       }
       if (i > done) {
         done = i;
         const n = groups.filter((g) => g.s > song2.bars[i - 1] - 0.02 && g.s < song2.bars[i] - 0.02).length, k = i - (n < 4 ? 2 : 1);
-        if (k >= barAt(song2, run.from) && score(song2.bars[k]).acc < 0.15) {
+        if (st.mode === "tempo" && k >= barAt(song2, run.from) && score(song2.bars[k]).acc < 0.15) {
           halt(song2.bars[i - 1], true);
           return;
         }
@@ -1890,9 +2068,9 @@ body.playing { overflow: hidden; background: var(--pet) }
     }
     function halt(x, bad = false) {
       round = flow.back(x);
-      fell = bad;
       done = barAt(song2, x);
       if (bad) {
+        why2 = "fell";
         round.fell = true;
         pace(Math.round(st.rate * 18) / 20);
       }
@@ -1901,6 +2079,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       groups = groups.filter((g2) => g2.s < st.b - 0.02);
       log();
       for (const m of [run.hit, run.miss, run.why]) for (const i of m.keys()) if (!(song2.notes[i]?.s < x - 0.02)) m.delete(i);
+      run.extra = run.extra.filter((e) => e.t < x - 0.02);
       const g = groups.find((g2) => g2.s > x - 0.02);
       g.got.clear();
       goal2 = g.s;
@@ -1911,15 +2090,36 @@ body.playing { overflow: hidden; background: var(--pet) }
       grow();
       ui();
     }
+    const here = () => goal2 ?? (st.mode === "warten" ? groups[gi]?.s : null) ?? song2.bars[barAt(song2, Math.max(t, run.from))];
+    function tune({ mode, hand: hand2, kind }) {
+      if (mode === st.mode || hand2 === flow.wish.hand || kind === flow.wish.kind) return;
+      let x = here();
+      if (mode) {
+        st.mode = mode;
+        flow.at(x).fell = false;
+        run.extra = [];
+        for (const m of [run.hit, run.miss, run.why]) m.clear();
+      } else {
+        const r = flow.want(hand2 ? { hand: hand2 } : { kind }, x);
+        x = r.a;
+        groups = groups.filter((g) => g.s < x - 0.02);
+        bunch(song2.notes.slice(r.first));
+        pg.key = "";
+      }
+      why2 = "new";
+      halt(song2.bars[barAt(song2, x)]);
+      keep2();
+    }
+    const keep2 = () => o.onSet?.({ mode: st.mode, ...flow.wish, rate: flow.top });
     function idle() {
-      if (!run.on) return "Spiel den ersten Griff oder tippe auf Start. Nimmst du die Hände weg, wartet die App.";
-      const { acc } = score(0);
-      return `${fell ? "Angehalten." : acc >= 0 ? `Pause. Bisher ${pct(acc)} getroffen.` : "Pause."} Spiel den ersten Griff, dann geht es mit Tempo ${bpm()} weiter.`;
+      const wait2 = st.mode === "warten", { acc } = score(0), first = `Spiel den ersten ${groups[gi]?.notes.length > 1 ? "Griff" : "Ton"}`;
+      if (!run.on) return wait2 ? `${first}. Die App wartet auf jeden Ton.` : `${first} oder tippe auf Start. Nimmst du die Hände weg, wartet die App.`;
+      return (why2 === "fell" ? "Angehalten. " : why2 || !(acc >= 0) ? "" : `Pause. Bisher ${pct(acc)} ${wait2 ? "auf Anhieb gefunden" : "getroffen"}. `) + (wait2 ? "Spiel einfach weiter, die App wartet auf jeden Ton." : `${first}, dann geht es mit Tempo ${bpm()} weiter.`);
     }
     function press(p, vel = 0.7) {
       if (dead) return;
       closePick();
-      down.set(p, performance.now());
+      down.set(p, touched = performance.now());
       if (S2.remote && p === S2.remote) {
         const now = performance.now(), twice = now - tap < 400;
         down.delete(p);
@@ -1928,6 +2128,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         else toggle();
         return;
       }
+      if (flow && goal2 != null && st.mode === "warten") start();
       if (flow && goal2 != null) {
         const x = goal2, ok = groups[gi].notes.some((n) => n.p === p);
         flash.push({ p, ok, at: performance.now() });
@@ -1958,9 +2159,10 @@ body.playing { overflow: hidden; background: var(--pet) }
             gi++;
           }
           refreshNeed();
-        } else if (!g.got.has(p)) {
+        } else if (!g.got.has(p) && !along(p)) {
+          const { h } = g.notes.reduce((a, n) => Math.abs(n.p - p) < Math.abs(a.p - p) ? n : a);
           g.err++;
-          run.extra.push({ p, t: g.s });
+          run.extra.push({ p, t: g.s, h });
           flash.push({ p, ok: false, at: performance.now() });
         }
         return;
@@ -1972,7 +2174,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         if (g.s < t - win || g.s < run.from - 0.02) continue;
         for (const n of g.notes) if (n.p === p && !run.hit.has(n.i) && (!best || Math.abs(n.s - t) < Math.abs(best.s - t))) best = n;
       }
-      if (!best && song2.notes.some((n) => n.app && n.p === p && t > n.s - 0.6 * st.rate && t < n.e + 0.6 * st.rate)) return;
+      if (!best && along(p)) return;
       if (best) {
         run.hit.set(best.i, (t - best.s) / st.rate);
         run.miss.delete(best.i);
@@ -1985,6 +2187,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         tags.push({ p, at, off: k === "off", l: k === "off" ? offBy(d) : k === "twice" ? "doppelt" : "falsche Taste" });
       }
     }
+    const along = (p) => song2.notes.some((n) => n.app && n.p === p && t > n.s - 0.6 * st.rate && t < n.e + 0.6 * st.rate);
     function blame(p) {
       let near = null;
       for (const g of groups) if (g.s > run.from - 0.02) for (const n of g.notes) {
@@ -2037,8 +2240,14 @@ body.playing { overflow: hidden; background: var(--pet) }
         if (st.repeat) again();
         return;
       }
-      const did = groups.filter((g) => !g.skip), total = did.reduce((a, g) => a + g.notes.length, 0);
-      const acc = st.mode === "warten" ? did.filter((g) => !g.err).length / Math.max(1, did.length) : run.hit.size / Math.max(1, total + run.extra.length * 0.5);
+      const did = groups.filter((g) => !g.skip);
+      const part = (a, b) => {
+        const inside2 = (x) => x > a - 0.02 && x < b - 0.02, gs = did.filter((g) => inside2(g.s)), ns = gs.flatMap((g) => g.notes);
+        if (!ns.length) return 1;
+        if (st.mode === "warten") return gs.filter((g) => !g.err).length / gs.length;
+        return ns.filter((n) => run.hit.has(n.i)).length / (ns.length + run.extra.filter((e) => inside2(Math.max(st.a, Math.min(st.b - 0.03, e.t)))).length / 2);
+      };
+      const acc = part(st.a, st.b);
       const byBar = {}, add = (s, v) => {
         const b = barAt(song2, s);
         byBar[b] = (byBar[b] || 0) + v;
@@ -2060,7 +2269,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
       const lag = heads.length >= 2 && rest.length >= 3 ? mean(heads) - mean(rest) : 0;
       const off = st.mode === "tempo" && run.hit.size ? mean([...run.hit.values()]) : 0;
-      const res = { acc, mode: st.mode, hand: st.hand, rate: st.rate, a: st.a, b: st.b, whole: !run.cut && st.a <= (o.a ?? 0) + 0.01 && st.b >= (o.b ?? song2.end) - 0.01 };
+      const res = { acc, mode: st.mode, hand: st.hand, rate: st.rate, a: st.a, b: st.b, part, cut: run.cut, whole: !run.cut && st.a <= (o.a ?? 0) + 0.01 && st.b >= (o.b ?? song2.end) - 0.01 };
       const { note = "", ok = false, next = false, go: go2 = null } = o.onResult?.(res) || {};
       if (st.repeat && acc >= 0.9 && !run.cut && st.mode === "tempo" && st.rate < 1) {
         st.rate = Math.min(1, +(st.rate + 0.05).toFixed(2));
@@ -2078,6 +2287,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (Math.abs(off) > 0.05) say.push(off > 0 ? `Du bist insgesamt etwa ${Math.round(off * 1e3)} ms hinter dem Puls.` : `Du bist insgesamt etwa ${Math.round(-off * 1e3)} ms zu früh.`);
       if (st.mode === "tempo") say.push(...reasons());
       else if (worst) say.push(`Die meisten Fehler liegen ${barNo(song2, +worst[0]) ? "in" : "im"} ${barName(song2, +worst[0])}.`);
+      if (!did.length) say.push("In diesen Takten hat diese Hand Pause.");
       if (!say.length && acc >= 0.95) say.push(st.mode === "warten" ? "Sauber. Jetzt im Tempo." : st.rate < 1 ? "Sauber. Du kannst schneller werden." : "Sauber gespielt.");
       if (run.cut && o.onResult) say.push("Du hast gespult. Für den Lernstand zählt nur ein Durchlauf am Stück.");
       follow = go2;
@@ -2097,22 +2307,80 @@ body.playing { overflow: hidden; background: var(--pet) }
       }, 2600);
     }
     function ui() {
-      root.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === st.mode));
-      root.querySelectorAll("[data-hand]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.hand === st.hand));
+      const now = flow ? { mode: st.mode, ...flow.wish } : st, same = (x, y) => Math.abs(x - y) < 0.01;
+      for (const k of ["mode", "hand", "kind"]) root.querySelectorAll(`[data-${k}]`).forEach((b) => b.setAttribute("aria-pressed", b.dataset[k] === now[k]));
+      root.querySelectorAll("[data-sec]").forEach((b) => {
+        const q = song2.sections[b.dataset.sec] || { a: 0, b: song2.end };
+        b.setAttribute("aria-pressed", same(st.a, q.a) && same(st.b, q.b));
+      });
+      root.querySelector("[data-p=repeat]")?.setAttribute("aria-pressed", st.repeat);
+      if (!sw?.on) light(barAt(song2, st.a), barAt(song2, st.b - 0.05));
       $("pl-rate").textContent = flow ? bpm() + " bpm" : pct(st.rate);
       $("pl-aid").textContent = "Hilfe: " + { voll: "Hand", lage: "Lagen", aus: "aus" }[st.aid];
       $("pl-staff").setAttribute("aria-pressed", !!S2.staff);
       $("pl-play").innerHTML = st.play ? icon("pause") + "<span>Pause</span>" : icon("play") + "<span>Start</span>";
-      $("pl-redo").style.visibility = run?.on ? "" : "hidden";
+      if (!flow) $("pl-redo").style.visibility = run?.on ? "" : "hidden";
       const barsOf = `Takt ${barSpan(song2, barAt(song2, st.a), barAt(song2, st.b - 0.05), " bis ")}`;
       $("pl-sub").textContent = flow ? flow.name(flow.at(t)) : song2.bars.length > 1 ? barsOf : song2.by || "";
-      $("pl-secs").innerHTML = song2.sections.length < 2 || flow ? "" : `<button data-sec="all" aria-pressed="${st.a < 0.01 && st.b > song2.end - 0.01}">Ganz</button>` + song2.sections.map((s, i) => `<button data-sec="${i}" style="flex-grow:${s.to - s.from + 1}" aria-pressed="${Math.abs(st.a - s.a) < 0.01 && Math.abs(st.b - s.b) < 0.01}">${barSpan(song2, s.from, s.to)}</button>`).join("") + `<button data-p="repeat" aria-pressed="${st.repeat}">${icon("loop")} Schleife</button>`;
       hint();
+    }
+    function row() {
+      const ss = song2.sections, n = song2.bars.length;
+      if (flow || ss.length < 2) return;
+      const room = W - 210, lines = Math.max(1, Math.min(3, Math.ceil(ss.length * 36 / room))), per = Math.ceil(ss.length / lines);
+      const tight = room / per / (n / ss.length) < 26, each = Math.ceil(26 * per / room);
+      const boxes = (a, z) => Array.from({ length: z - a + 1 }, (_, j) => `<i>${tight ? "" : barNo(song2, a + j) || ""}</i>`).join("");
+      const rest = (a, z) => z < a ? "" : `<span style="flex:${z - a + 1}">${boxes(a, z)}</span>`;
+      const parts = ss.map((q, k) => `${rest((ss[k - 1]?.to ?? -1) + 1, q.from - 1)}<button data-sec="${k}" style="flex:${q.to - q.from + 1}" aria-label="Takt ${barSpan(song2, q.from, q.to, " bis ")}">${tight && k % each === 0 ? `<b>${barSpan(song2, q.from, q.from)}</b>` : ""}${boxes(q.from, q.to)}</button>`);
+      parts[ss.length - 1] += rest(ss.at(-1).to + 1, n - 1);
+      $("pl-secs").innerHTML = `<button data-sec="all">Ganz</button><div class="strip${tight ? " tight" : ""}">${Array.from({ length: lines }, (_, k) => `<div>${parts.slice(k * per, (k + 1) * per).join("")}</div>`).join("")}</div><button data-p="repeat">${icon("loop")} Schleife</button>`;
+    }
+    const cells = () => [...root.querySelectorAll(".strip i")];
+    const light = (a, z) => cells().forEach((c, k, all) => {
+      const part = a > 0 || z < all.length - 1;
+      c.className = k < a || k > z ? "" : "on" + (part && k === a ? " a" : "") + (part && k === z ? " z" : "");
+    });
+    function sDown(e) {
+      if (!e.isPrimary || e.button > 0 || !e.target.closest(".strip")) return;
+      const xs = cells().map((c) => c.getBoundingClientRect()), a = barAt(song2, st.a), z = barAt(song2, st.b - 0.05), x0 = e.clientX, y0 = e.clientY;
+      const near = (f, x, y) => xs.map((q) => Math.abs(q.top + q.bottom - 2 * y) * 1e4 + Math.abs(q.left + f * q.width - x)).reduce((b, d, k, all) => d < all[b] ? k : b, 0);
+      const line = xs[near(0.5, x0, y0)].top, far = (f, q) => q.top === line ? Math.abs(q.left + f * q.width - x0) : 1e4, l = far(0, xs[a]), r = far(1, xs[z]), right = r <= l, own = Math.min(l, r);
+      const wipe = (x, y) => [near(0.5, x0, y0), near(0.5, x, y)].sort((p, q) => p - q);
+      const pull = (x, y) => {
+        const q = xs[right ? z : a], k = near(+right, q.left + right * q.width + x - x0, (q.top + q.bottom) / 2 + y - y0), u = near(0.5, x, y);
+        return right ? k >= a ? [a, k] : [Math.min(u, z), z] : k <= z ? [k, z] : [a, Math.max(u, a)];
+      };
+      const grip = own < 12 && (a > 0 || z < xs.length - 1);
+      sw = { id: e.pointerId, x: x0, y: y0, to: grip ? pull : wipe, knob: grip && own < 9, on: false };
+    }
+    function sMove(e) {
+      if (sw?.id !== e.pointerId) return;
+      if (!sw.on) {
+        if (Math.hypot(e.clientX - sw.x, e.clientY - sw.y) < (sw.knob ? 3 : 8)) return;
+        sw.on = true;
+        $("pl-secs").setPointerCapture(e.pointerId);
+        clearTimeout(tt);
+        tt = 0;
+        if (st.play) pause();
+      }
+      const q = sw.to(e.clientX, e.clientY);
+      [sw.from, sw.till] = q;
+      light(...q);
+      hint();
+    }
+    function sUp(e) {
+      if (sw?.id !== e.pointerId) return;
+      const q = sw;
+      sw = null;
+      swept = q.on || q.knob;
+      if (!q.on) return;
+      if (e.type === "pointercancel") ui();
+      else setLoop(song2.bars[q.from], song2.bars[q.till + 1] ?? song2.end);
     }
     function hint() {
       if (tt) return;
-      const bar2 = barName(song2, barAt(song2, t)), tip = o.onFinger && !S2.dragged ? "Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern." : "", here = midi.state === "bereit";
-      const s = sc?.on || goal2 != null && st.play ? bar2 : st.play ? "" : flow && (run.on || here) ? idle() : goal2 != null && !flow ? `Weiter ab ${bar2}.` : here ? tip : "Kein Klavier verbunden. Du kannst die Tasten unten antippen.";
+      const bar2 = barName(song2, barAt(song2, t)), tip = o.onFinger && !S2.dragged ? "Tipp: Zieh einen Balken nach links oder rechts, um den Finger zu ändern." : "", here2 = midi.state === "bereit";
+      const s = sw?.on ? `Takt ${barSpan(song2, sw.from, sw.till, " bis ")}` : sc?.on || goal2 != null && st.play ? bar2 : st.play ? "" : flow && (run.on || here2) ? idle() : goal2 != null && !flow ? `Weiter ab ${bar2}.` : here2 ? tip : "Kein Klavier verbunden. Du kannst die Tasten unten antippen.";
       if ($("pl-hint").textContent !== s) $("pl-hint").textContent = s;
     }
     function setLoop(a, b) {
@@ -2136,6 +2404,14 @@ body.playing { overflow: hidden; background: var(--pet) }
         return;
       }
       closePick();
+      if (swept && b.closest(".strip")) {
+        swept = false;
+        return;
+      }
+      if (flow && (d.mode || d.hand || d.kind)) {
+        tune(d);
+        return;
+      }
       if (d.mode) {
         st.mode = d.mode;
         setLoop(st.a, st.b);
@@ -2146,8 +2422,10 @@ body.playing { overflow: hidden; background: var(--pet) }
       }
       if (d.rate) {
         pace(st.rate + d.rate * 0.05);
-        if (flow) flow.top = st.rate;
-        else if (st.mode === "tempo" && st.play) {
+        if (flow) {
+          flow.top = st.rate;
+          keep2();
+        } else if (st.mode === "tempo" && st.play) {
           again();
           return;
         }
@@ -2463,7 +2741,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       else if (k !== q.k) edge();
     }
     const edge = () => {
-      if (song2.sections.length > 1 && (st.a > 0.05 || st.b < song2.end - 0.05)) toast("Weiter reicht der Abschnitt nicht. „Ganz“ oben öffnet das ganze Stück.");
+      if (song2.sections.length > 1 && (st.a > 0.05 || st.b < song2.end - 0.05)) toast("Weiter reicht die Auswahl nicht. Oben kannst du sie an den roten Griffen verlängern.");
     };
     const nDown = (e) => {
       if (busy(e) || flow) return;
@@ -2517,11 +2795,11 @@ body.playing { overflow: hidden; background: var(--pet) }
       const ps = song2.pos[h];
       if (!ps?.length) return null;
       if (st.mode === "warten" && mine({ h })) {
-        for (let k2 = gi; k2 < groups.length; k2++) {
+        for (let k2 = gi; k2 < (flow ? Math.min(gi + 1, groups.length) : groups.length); k2++) {
           const n = groups[k2].notes.find((q) => q.h === h);
           if (n) return n.pos;
         }
-        return ps.length - 1;
+        if (!flow) return ps.length - 1;
       }
       let i = 0;
       while (i + 1 < ps.length && ps[i + 1].s - Math.min(0.4, Math.max(0.03, (ps[i + 1].s - ps[i].e) * 0.6 + 0.08)) <= tv) i++;
@@ -2737,7 +3015,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     function hand(h, lit) {
       const i = segAt(h);
       if (i == null || !mine(song2.pos[h][i]) && st.mode !== "hoeren") return;
-      const ps = song2.pos[h], seg = ps[i], narrow = seg.pose && (st.mode === "warten" && mine({ h }) ? (groups[gi]?.s ?? 1e9) < seg.pose.till - 0.02 : tv < seg.pose.till - 0.12), full = narrow ? seg.pose.full : seg.full, fw = Math.max(20, Math.min(34, G.ww * 0.66)), tips = handPos[h] ||= {};
+      const ps = song2.pos[h], seg2 = ps[i], narrow = seg2.pose && (st.mode === "warten" && mine({ h }) ? (groups[gi]?.s ?? 1e9) < seg2.pose.till - 0.02 : tv < seg2.pose.till - 0.12), full = narrow ? seg2.pose.full : seg2.full, fw = Math.max(20, Math.min(34, G.ww * 0.66)), tips = handPos[h] ||= {};
       for (let f = 1; f <= 5; f++) {
         let k = G.keys[full[f]], x = k?.c, y = k && tipY(k.p, f);
         if (!k && narrow) {
@@ -2811,7 +3089,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       cx.textAlign = "center";
       cx.textBaseline = "middle";
       for (const f of have) {
-        const p = tips[f], used2 = seg.keys[f] != null, on = lit[full[f]] && used2;
+        const p = tips[f], used2 = seg2.keys[f] != null, on = lit[full[f]] && used2;
         cx.beginPath();
         cx.arc(p.x, p.y, on ? fw / 2 + 2 : fw / 2 - 1, 0, 7);
         cx.fillStyle = on ? COL.ink : used2 ? COL[h] : h === "R" ? "#dcebf5" : "#f7e6d3";
@@ -2902,8 +3180,8 @@ body.playing { overflow: hidden; background: var(--pet) }
     }
     function frame(now) {
       if (dead) return;
-      const dt = last ? Math.min(0.1, (now - last) / 1e3) : 0;
-      last = now;
+      const dt = last2 ? Math.min(0.1, (now - last2) / 1e3) : 0;
+      last2 = now;
       if (goal2 != null && st.play && !sc && !pick && Math.abs(slip) < 0.05 && now - landed > { hoeren: 400, warten: 0, tempo: 700 }[st.mode]) resume2();
       if (st.play && !pick && !sc?.on && goal2 == null) step(dt);
       slip = calm || Math.abs(slip) < 4e-3 ? 0 : slip * Math.exp(-dt * fade);
@@ -2930,6 +3208,12 @@ body.playing { overflow: hidden; background: var(--pet) }
     cv.addEventListener("pointerdown", pDown);
     cv.addEventListener("pointermove", drag);
     nv.addEventListener("pointerdown", nDown);
+    if (!flow) {
+      const c = $("pl-secs");
+      c.addEventListener("pointerdown", sDown);
+      c.addEventListener("pointermove", sMove);
+      for (const x of ["pointerup", "pointercancel"]) c.addEventListener(x, sUp);
+    }
     for (const c of [cv, nv]) {
       c.addEventListener("pointermove", slide);
       for (const x of ["pointerup", "pointercancel", "pointerleave"]) c.addEventListener(x, pUp);
@@ -2951,133 +3235,8 @@ body.playing { overflow: hidden; background: var(--pet) }
     return { close, st, ui, bar, flow, get song() {
       return song2;
     }, get state() {
-      return { t, gi, run, groups, st, goal: goal2, stops, need, pg, page: page(), line: lineX(), X };
+      return { t, gi, run, groups, st, goal: goal2, stops, need, pg, used, page: page(), line: lineX(), X, segAt };
     }, press };
-  }
-
-  // src/stream.js
-  var BPM = 100;
-  var Q = 60 / BPM;
-  var BAR = 4 * Q;
-  var LEAD = 3.5;
-  var GOOD = 0.85;
-  var POOR = 0.6;
-  var KEYS = [{ n: "F", root: 5, acc: -1 }, { n: "C", root: 0, acc: 0 }, { n: "G", root: 7, acc: 1 }];
-  var PROGS = [[[5], [7], [4, 1], [9, 1]], [[0], [7], [9, 1], [5]]];
-  var TEX = [
-    { n: "Akkorde links", L: "hold", R: [0, 1, 2, 1, 0, 1, 2, 1] },
-    { n: "Akkorde rechts", L: [0, 2, 1, 2, 0, 2, 1, 2], R: "hold" },
-    { n: "Welle", L: [0, 1, 2], R: [, , , 0, 1, 2, 1, 0] }
-  ];
-  var GRIP = { L: [[5, 3, 1], [5, 3, 1], [5, 2, 1]], R: [[1, 3, 5], [1, 2, 5], [1, 3, 5]] };
-  var WHO = { L: "Nur links", R: "Nur rechts", B: "Beide Hände" };
-  var laid = {};
-  function lay(key, prog) {
-    if (laid[[key, prog]]) return laid[[key, prog]];
-    const shapes = PROGS[prog].map(([d, min]) => [0, 1, 2].flatMap((inv) => [24, 36, 48].map((o) => {
-      const r = KEYS[key].root + d + o;
-      return { inv, p: [r, r + (min ? 3 : 4), r + 7].map((p, i) => i < inv ? p + 12 : p).sort((a, b) => a - b) };
-    })).filter((c) => c.p[0] >= 46 && c.p[2] <= 63));
-    const far = (a, b) => a.p.reduce((s, x, i) => s + Math.abs(x - b.p[i]), 0);
-    const edge = (c) => 6 * (isBlack(c.p[0]) + isBlack(c.p[2])) + Math.abs(c.p[0] - 52) / 100;
-    let best = { c: Infinity };
-    const walk = (path, c) => {
-      if (c >= best.c) return;
-      if (path.length < 4) {
-        for (const s of shapes[path.length]) walk([...path, s], c + edge(s) + (path.length ? far(path.at(-1), s) : 0));
-        return;
-      }
-      c += far(path[3], path[0]);
-      if (c < best.c) best = { c, path };
-    };
-    walk([], 0);
-    return laid[[key, prog]] = best.path;
-  }
-  function createStream({ size = "M", rnd = Math.random } = {}) {
-    const all = KEYS.flatMap((_, k) => PROGS.flatMap((_2, p) => lay(k, p).flatMap((c) => c.p)));
-    const song2 = { title: "Endlos", by: "", bpm: BPM, meter: 4, beat: Q, pick: 0, hands: ["R", "L"], notes: [], bars: [], chords: [], sections: [], pos: { R: [], L: [] }, end: 0, lo: Math.min(...all) - 8, hi: Math.max(...all) + 12 };
-    const rounds = [];
-    const id = (r) => [r.key, r.prog, r.tex].join(), app2 = (r, h) => r.role !== "B" && r.role !== h;
-    const grip = (c, h) => c.p.map((p, v) => ({ h, p: p + (h === "R" ? 12 : 0), f: GRIP[h][c.inv][v] }));
-    function add(r) {
-      const a = song2.bars.length * BAR, prev = rounds.at(-1), k = KEYS[r.key], tex = TEX[r.tex], shapes = lay(r.key, r.prog), fresh2 = [];
-      Object.assign(r, { a, b: a + 4 * BAR, first: song2.notes.length, bar: song2.bars.length, pos: { L: song2.pos.L.length, R: song2.pos.R.length } });
-      shapes.forEach((c, i) => {
-        const s = a + i * BAR, [d, min] = PROGS[r.prog][i], root = (k.root + d) % 12;
-        song2.bars.push(s);
-        song2.chords.push({ p: root, acc: isBlack(root) ? k.acc : 0, min });
-        for (const h of song2.hands) {
-          const g = grip(c, h), put = (v, at2, q, len) => fresh2.push({ ...g[v], bar: i, s: s + at2 * Q, e: s + (at2 + len) * Q, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app2(r, h), ring: s + 0.97 * BAR });
-          if (tex[h] === "hold") g.forEach((_, v) => put(v, 0, 4, 3.8));
-          else tex[h].forEach((v, j) => put(v, j / 2, 0.5, 0.48));
-        }
-      });
-      fresh2.sort((x, y) => x.s - y.s || x.p - y.p).forEach((n, i) => {
-        n.i = r.first + i;
-      });
-      song2.notes.push(...fresh2);
-      for (const h of song2.hands) {
-        const on = prev && app2(prev, h) === app2(r, h) ? 1 : 0;
-        const ns = [...on ? [lay(prev.key, prev.prog)[3]] : [], ...shapes].flatMap((c, i) => grip(c, h).map((n) => ({ ...n, bar: i - on, s: a + (i - on) * BAR, e: a + (i - on + 1) * BAR - 0.01 })));
-        for (const p of positions(ns, ns.map((n) => n.f), h, size)) {
-          const bars = new Set(p.idx.map((i) => ns[i].bar)), mine = fresh2.filter((n) => n.h === h && bars.has(n.bar)), s = mine[0]?.s;
-          if (!mine.length) continue;
-          const at2 = song2.pos[h].push({ ...p, h, app: app2(r, h), notes: mine.map((n) => n.i), s, e: Math.max(...mine.map((n) => n.e)), move: bars.has(-1) ? null : p.move }) - 1;
-          for (const n of mine) Object.assign(n, { pos: at2, head: n.s - s < 0.031 });
-        }
-      }
-      song2.sections.push({ a, b: r.b, from: r.bar, to: r.bar + 3 });
-      song2.end = r.b;
-      rounds.push(r);
-      return r;
-    }
-    function open(r, sits, step) {
-      const loops = rounds.filter((q, i) => q.loop !== rounds[i - 1]?.loop), other = (n, x2) => [...Array(n).keys()].filter((i) => i !== x2);
-      const cost = (x2) => {
-        const ran = loops.filter((q) => id(q) === id(x2)), weak = ran.length === 1 && loops[ran[0].loop].step < 1;
-        return (weak ? -100 : 3 * ran.length) + 2 * (x2.dim === r.dim) + rnd();
-      };
-      const [, x] = [
-        ...r.prog ? [] : other(KEYS.length, r.key).filter((k) => Math.abs(k - r.key) === 1).map((key) => ({ dim: "key", key })),
-        ...other(PROGS.length, r.prog).map((prog) => ({ dim: "prog", prog })),
-        ...other(TEX.length, r.tex).map((tex) => ({ dim: "tex", tex }))
-      ].map((x2) => ({ key: r.key, prog: r.prog, tex: r.tex, ...x2 })).map((x2) => [cost(x2), x2]).reduce((p, q) => q[0] < p[0] ? q : p);
-      return add({ ...x, loop: r.loop + 1, step, both: 0, bad: 0, ...sits ? { role: "B", queue: [] } : { role: "L", queue: ["R"] } });
-    }
-    function next(t, score) {
-      const r = rounds.at(-1), p = rounds.at(-2);
-      if (!r) return add({ key: 1, prog: 0, tex: 0, dim: "", loop: 1, step: 0, both: 0, bad: 0, role: "L", queue: ["R"] });
-      if (t < song2.end - LEAD) return null;
-      const { acc, L, R } = score(p?.loop === r.loop && p.role === r.role ? r.a - LEAD : r.a);
-      const two = r.role === "B", good = !r.fell && acc >= GOOD, poor = !!r.fell || acc < POOR, both = r.both + two, bad = r.bad + poor;
-      if (bad > 2) return open(r, false, -1);
-      if (two && !poor && both > 1 && (good || both > 3)) return open(r, good, good && !bad ? 1 : 0);
-      const role = !two ? poor ? r.role : r.queue[0] || "B" : !poor ? "B" : L < R ? "L" : "R";
-      return add({ ...r, fell: false, up: false, step: 0, both, bad, role, queue: two || poor ? r.queue : r.queue.slice(1) });
-    }
-    function back(x) {
-      while (rounds.at(-1).a > Math.max(0, x) + 0.02) {
-        const r = rounds.pop();
-        song2.notes.length = r.first;
-        song2.bars.length = song2.chords.length = r.bar;
-        song2.sections.pop();
-        song2.end = r.a;
-        for (const h of song2.hands) song2.pos[h].length = r.pos[h];
-      }
-      return rounds.at(-1);
-    }
-    const label = (i, names) => {
-      const { p, acc, min } = song2.chords[i];
-      return noteName(p, names, acc) + (min ? "m" : "");
-    };
-    const at = (t) => rounds.findLast((r) => r.a <= t + 0.02) || rounds[0];
-    const name = (r) => `${KEYS[r.key].n}-Dur, ${TEX[r.tex].n}`;
-    function sign2(r) {
-      const p = rounds[rounds.indexOf(r) - 1], what = p && p.loop !== r.loop && { key: KEYS[r.key].n + "-Dur", prog: "Andere Akkorde", tex: TEX[r.tex].n }[r.dim];
-      return [what, p?.role !== r.role && WHO[r.role], r.up ? "Schneller" : r.step < 0 && "Langsamer"].filter(Boolean);
-    }
-    next();
-    return { song: song2, rounds, next, back, at, name, sign: sign2, label, top: 0.6 };
   }
 
   // src/main.js
@@ -3169,10 +3328,10 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Auffrischen</b>${d.length ? "" : '<p class="mut">Heute ist nichts fällig. Geübtes kommt nach 1, 3, 7, 16 und 35 Tagen wieder.</p>'}</div>${d.map((x) => `<button class="row" ${x.a}><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span>${icon("play")}</button>`).join("")}</li>
     ${l ? `<li><div><b>Neue Lektion</b></div><button class="row" data-a="lesson" data-l="${l.id}"><span><b>${esc(l.title)}</b><small>${l.d?.length || 0} Übungen${l.z ? `, ${l.z.length} ${l.z.length > 1 ? "Fragen" : "Frage"}` : ""}</small></span>${icon("play")}</button></li>` : ""}
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find((x) => x[0] === c.n[1])[1]}` : "Ganz durchspielen"}</small></span>${icon("play")}</button></li>
-    <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Erst jede Hand allein, dann beide.</small></span>${icon("play")}</button></li></ol></div>
+    <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 26.12.2026, 00:00 (dfabfb3)</footer>`;
+  <footer class="wrap ver">Version 26.12.2026, 10:48 (c2becee)</footer>`;
   }
   function pfad() {
     if (V.arg === "quellen") return sources();
@@ -3237,7 +3396,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     return `<section class="wrap"><a class="up" href="#stuecke">${icon("back")} Stücke</a><h1>${esc(s.title)}</h1><p class="lead">${esc(s.by || "")}</p>
   <p>${s.bars.length - (s.pick || 0)} Takte, ${s.bpm} Schläge pro Minute. ${s.hands.map((h) => `${handName(h)} ${mv(h)} ${mv(h) === 1 ? "Lagenwechsel" : "Lagenwechsel"}`).join(", ")}.</p>
   <div class="acts"><button class="go big" ${nc ? `data-a="cell" data-id="${esc(id)}" data-i="${nc[0]}" data-k="${nc[1]}"` : `data-a="whole" data-id="${esc(id)}" data-m="tempo"`}>${icon("play")}<span>${nc ? `Weiter: ${secName(s, nc[0])}, ${st.find((x) => x[0] === nc[1])[1]}` : "Ganz im Tempo"}</span></button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="warten">Ganz durchgehen</button><button class="tb" data-a="fs" data-id="${esc(id)}">Fingersatz ändern</button></div>
-  <h2>Übeweg</h2><p class="mut">Ein Abschnitt nach dem anderen, von links nach rechts. Du kannst jedes Feld direkt antippen.</p>
+  <h2>Übeweg</h2><p class="mut">Ein Abschnitt nach dem anderen, von links nach rechts. Du kannst jedes Feld direkt antippen. Andere Takte wählst du beim Spielen in der Leiste oben. Auch dann zählt jeder Abschnitt, den du ganz spielst.</p>
   <div class="scroll"><table class="way"><thead><tr><th scope="col">Abschnitt</th>${st.map((x) => `<th scope="col">${x[1]}</th>`).join("")}</tr></thead><tbody>${s.sections.map((q, i) => `<tr><th scope="row">${secName(s, i)}</th>${st.map((x) => {
       const ok = passed(cell(id, i, x[0])), nw = nc && nc[0] === i && nc[1] === x[0], b = db().items[cell(id, i, x[0])]?.best;
       return `<td><button data-a="cell" data-id="${esc(id)}" data-i="${i}" data-k="${x[0]}" class="${ok ? "ok" : nw ? "now" : ""}" aria-label="${secName(s, i)}, ${x[1]}${ok ? ", geschafft" : ""}">${ok ? icon("check") : b ? Math.round(b * 100) + " %" : nw ? icon("play") : ""}</button></td>`;
@@ -3392,17 +3551,37 @@ body.playing { overflow: hidden; background: var(--pet) }
       return ok ? { ok, go: V.tab === "heute" && was ? null : afterDrill(l), note: was ? "Sitzt noch." : lessonDone(l) ? "Lektion geschafft. Morgen kommt sie zum Auffrischen." : "Übung geschafft." } : {};
     } });
   }
-  function playCell(id, i, k) {
+  var inside = (q, r) => q.a > r.a - 0.01 && q.b < r.b + 0.01;
+  var fits = (r, x) => !r.cut && r.hand === x.hand && r.mode === x.mode && r.rate > (x.rate || 0) - 0.01;
+  function credit(s, id, r) {
+    let n = 0;
+    for (const [k, , x] of stepsOf(s)) if (fits(r, x)) s.sections.forEach((q, i) => {
+      const c = cell(id, i, k), acc = inside(q, r) ? r.part(q.a, q.b) : 0;
+      if (acc >= 0.9) {
+        n += !passed(c);
+        record(c, true, acc, false);
+      }
+    });
+    save();
+    return n;
+  }
+  var fields = (n) => n > 1 ? `${n} Felder geschafft.` : "Feld geschafft.";
+  var free = (id, o) => play(song(id), { ...o, onFinger: (n, f) => setFinger(id, n, f), onResult(r) {
+    const n = credit(song(id), id, r);
+    return n ? { note: `Im Übeweg: ${fields(n)}` } : {};
+  } });
+  function playCell(id, i, k, span) {
     const s = song(id), q = s.sections[i], c = stepsOf(s).find((x) => x[0] === k);
     if (!c) return;
     S().lastSong = id;
     save();
-    play(s, { ...c[2], a: q.a, b: q.b, onFinger: (n, f) => setFinger(id, n, f), onResult(r) {
-      if (!r.whole || r.hand !== c[2].hand || r.mode !== c[2].mode || r.rate < (c[2].rate || 0) - 0.01) return {};
-      const ok = r.acc >= 0.9, was = passed(cell(id, i, k));
-      record(cell(id, i, k), ok, r.acc);
-      const n = nextCell(s, id);
-      return { ok, go: ok && n && !(V.tab === "heute" && was) ? ["Weiter", () => playCell(id, n[0], n[1])] : null, note: ok ? `Feld geschafft.${n ? ` Weiter geht es mit ${secName(s, n[0])}, ${stepsOf(s).find((x) => x[0] === n[1])[1]}.` : " Alle Abschnitte sitzen."}` : "Ab 90 % zählt das Feld." };
+    play(s, { ...c[2], a: span?.a ?? q.a, b: span?.b ?? q.b, onFinger: (n, f) => setFinger(id, n, f), onResult(r) {
+      const own = fits(r, c[2]) && inside(q, r), was = passed(cell(id, i, k)), acc = r.part(q.a, q.b), ok = acc >= 0.9, n = credit(s, id, r);
+      if (!own) return n ? { note: fields(n) } : {};
+      if (!ok) record(cell(id, i, k), false, acc);
+      const nx = nextCell(s, id), more = r.a < q.a - 0.01 || r.b > q.b + 0.01, on = nx && inside(s.sections[nx[0]], r) ? r : null;
+      const where = nx && (on ? `Takt ${barSpan(s, barAt(s, r.a), barAt(s, r.b - 0.05), " bis ")}` : secName(s, nx[0]));
+      return { ok, go: ok && nx && !(V.tab === "heute" && was) ? ["Weiter", () => playCell(id, nx[0], nx[1], on)] : null, note: ok ? `${fields(n)}${nx ? ` Weiter geht es mit ${where}, ${stepsOf(s).find((x) => x[0] === nx[1])[1]}.` : " Alle Abschnitte sitzen."}` : `${more ? `${secName(s, i)}: ${Math.round(acc * 100)} %. ` : ""}Ab 90 % zählt das Feld.` };
     } });
   }
   var go = (tab, arg = null) => {
@@ -3473,13 +3652,15 @@ body.playing { overflow: hidden; background: var(--pet) }
     whole: (d) => {
       S().lastSong = d.id;
       save();
-      play(song(d.id), { mode: d.m, rate: d.m === "warten" ? 0.8 : 1, onFinger: (n, f) => setFinger(d.id, n, f) });
+      free(d.id, { mode: d.m, rate: d.m === "warten" ? 0.8 : 1 });
     },
     endlos: () => {
-      const s = createStream({ size: S().size });
-      if (V.stream) s.top = V.stream.top;
-      V.stream = s;
-      play(s.song, { flow: s, mode: "tempo", rate: s.top });
+      const w = { mode: "tempo", rate: 0.6, ...last.endlos }, s = createStream({ size: S().size, hand: w.hand, kind: w.kind });
+      s.top = w.rate;
+      play(s.song, { flow: s, mode: w.mode, rate: w.rate, onSet(x) {
+        last.endlos = x;
+        saveLast();
+      } });
     },
     quiz: (d) => {
       const l = LESSONS.find((x) => x.id === d.l), f = +d.f;
@@ -3501,8 +3682,8 @@ body.playing { overflow: hidden; background: var(--pet) }
       keep();
     },
     fsplay: () => {
-      const id = V.fs.id, s = song(id), q = s.sections[V.fs.page];
-      play(s, { a: q.a, b: q.b, hand: V.fs.hand, mode: "warten", rate: 0.75, onFinger: (n, f) => setFinger(id, n, f) });
+      const id = V.fs.id, q = song(id).sections[V.fs.page];
+      free(id, { a: q.a, b: q.b, hand: V.fs.hand, mode: "warten", rate: 0.75 });
     },
     fsreset: () => {
       delete db().fing[V.fs.id];

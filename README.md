@@ -8,7 +8,13 @@ Klavierlehrer im Browser: Fallnoten mit sichtbarer Hand, Lernpfad für Lagenwech
 - **Laptop:** dieselbe Adresse oder `docs/index.html` in Chrome oder Edge öffnen und MIDI erlauben.
 - **Ohne Klavier:** Tasten antippen oder die Buchstabenreihe A bis Ö spielen. Leertaste startet und pausiert, R beginnt von vorn.
 - **Spulen:** den Hintergrund zwischen den fallenden Balken anfassen und hoch- oder runterschieben. Oder oben „Noten“ einblenden: Wischen blättert eine Seite, Antippen setzt den roten Strich auf eine Note, ziehen lässt er sich auch. Für den Lernstand zählt nur ein Durchlauf am Stück.
-- **Endlos:** auf „Heute“ unter „Zum Weiterspielen“. Vier Takte Akkordfolge laufen erst für links, dann für rechts, dann für beide Hände, den Rest spielt die App. Danach wechselt die Tonart, die Akkordfolge oder das Muster, immer nur eins davon. Wackelt es mit beiden Händen, nimmt die App für eine Runde eine ab. Triffst du einen Takt lang fast nichts, hält sie an, und der erste Griff setzt sie etwas langsamer fort. In den Lernstand geht davon nur die Übezeit ein.
+- **Takte wählen:** in der Leiste über den fallenden Balken, ein Kästchen je Takt. Antippen wählt einen Abschnitt, Wischen beliebige Takte, etwa 1 bis 10. An den roten Griffen lässt sich die Auswahl verlängern und kürzen. Im Übeweg zählt jeder Abschnitt, der ganz darin liegt.
+- **Endlos:** auf „Heute“ unter „Zum Weiterspielen“. Akkordfolgen ohne Schluss, nach jeder Schleife wechselt die Tonart, die Akkordfolge oder das Muster, immer nur eins davon. Oben stellst du ein:
+  - *Warten* oder *Im Tempo*. Beim Warten steht die Musik vor jedem Griff, bis er stimmt. Im Tempo hält sie nur an, wenn du einen Takt lang fast nichts triffst, und der erste Griff setzt sie etwas langsamer fort.
+  - *Links*, *Beide*, *Rechts* oder *Auto*. Die andere Hand spielt die App. Auto beginnt mit jeder Hand allein, dann kommen beide, und wackelt es, nimmt die App für eine Runde eine ab.
+  - *Einzeltöne*, *Akkorde* oder *Gemischt*.
+
+  In den Lernstand geht davon nur die Übezeit ein.
 
 ## Entwickeln
 

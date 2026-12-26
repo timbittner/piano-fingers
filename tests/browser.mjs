@@ -296,8 +296,8 @@ async function leaves() {
   c = await s(); await f.tap(c.x[at(a.a[2]) + 3] + 4, y); await p.waitForTimeout(300); ok(near((await s()).t, notes[at(a.a[2]) + 3], 0.01), 'Ein verlorener Finger blockiert nichts')
   // Im Abschnitt gibt es nur die eine Seite, und sie sieht aus wie im ganzen Stück
   await p.click('[data-sec="1"]'); await p.waitForTimeout(100); c = await s(); ok(c.a.length === 1 && near(c.x[at(a.a[1]) + 5], b.x[at(a.a[1]) + 5], 0.5), 'Ein Abschnitt sieht immer gleich aus')
-  await f.flick(700, y, -200, 0); await p.waitForTimeout(400); c = await s(); ok(c.a.length === 1 && c.page === 0 && c.goal == null && /Ganz/.test(await hint()), 'Am Abschnittsende geht es nicht weiter', await hint())
-  await p.waitForFunction(() => !/Ganz/.test(document.querySelector('#pl-hint').textContent)); await f.tap(1160, y); await p.waitForTimeout(60); ok((await s()).goal == null && /Ganz/.test(await hint()), 'Antippen dahinter nennt den Grund')
+  await f.flick(700, y, -200, 0); await p.waitForTimeout(400); c = await s(); ok(c.a.length === 1 && c.page === 0 && c.goal == null && /roten Griffen/.test(await hint()), 'Am Abschnittsende geht es nicht weiter', await hint())
+  await p.waitForFunction(() => !/Griffen/.test(document.querySelector('#pl-hint').textContent)); await f.tap(1160, y); await p.waitForTimeout(60); ok((await s()).goal == null && /roten Griffen/.test(await hint()), 'Antippen dahinter nennt den Grund')
   // Schmaler: wo ein Abschnitt nicht passt, wird am Takt geteilt
   await p.click('[data-sec=all]')
   for (const [w, h] of [[1024, 768], [744, 1133], [390, 844]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(200); await p.pic('seite-' + w); const bars = await p.evaluate(() => window.__player.song.bars); c = await s(); ok(c.a.every(x => bars.includes(x)) && (w < 600 ? c.a.length > 4 : c.a.length === 4), `Seiten bei ${w} px`, c.a.length) }
@@ -361,7 +361,7 @@ async function beat() {
 async function labels() {
   const p = await page(); await p.goto(url + '#stueck-elise'); let t = await p.textContent('main')
   ok(/8 Takte/.test(t) && /Takt 1 bis 4/.test(t) && !/Takt 0/.test(t), 'Der Auftakt zählt nicht als Takt 0')
-  await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player'); ok(/Ganz1–45–8/.test(await p.textContent('#pl-secs')), 'Abschnitte heißen 1–4 und 5–8', await p.textContent('#pl-secs'))
+  await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player'); t = (await p.locator('.strip button').evaluateAll(a => a.map(b => b.ariaLabel))).join(', '); ok(t === 'Takt 1 bis 4, Takt 5 bis 8' && await p.textContent('.strip') === '12345678', 'Abschnitte heißen 1 bis 4 und 5 bis 8, der Auftakt bleibt ohne Nummer', t)
   await p.click('[data-sec="0"]'); await p.click('#pl-play'); await p.waitForTimeout(700); await p.evaluate(() => { for (let i = 0; i < 2; i++) { key(61); key(61, false) } }); await wait(p)
   t = await p.textContent('.result'); ok(/liegen im Auftakt\./.test(t), 'Fehler im Auftakt heißen auch so', t)
   await p.click('.result >> text=Nochmal'); await p.click('[data-mode=tempo]'); await p.click('[data-rate="1"]'); await p.click('#pl-play'); await p.waitForSelector('.result', { timeout: 30000 })
@@ -403,7 +403,7 @@ async function endless() {
   await p.evaluate(() => { window.bot = true }); await grip(); await p.waitForTimeout(100); b = await s(); ok(b.play && b.from === a.goal && b.t >= a.goal && b.t < a.goal + 0.5, 'Der Griff setzt ihn dort fort', `${b.t.toFixed(2)} ab ${a.goal.toFixed(2)}`)
   await until(x => window.__player.state.t > x, a.a[n] + 0.5); ok((await s()).play, 'und er läuft in die nächste Runde')
   // Pause geht an den Taktanfang, Start zählt ein
-  await p.click('#pl-play'); a = await s(); ok(!a.play && near(a.goal, a.a[n], 0.01) && a.rate === 1.25 && /^Pause\. Bisher \d+ % getroffen\. Spiel den ersten Griff/.test(await hint()), 'Pause sagt, wie es lief, und bremst nicht', await hint())
+  await p.click('#pl-play'); a = await s(); ok(!a.play && near(a.goal, a.a[n], 0.01) && a.rate === 1.25 && /^Pause\. Bisher \d+ % getroffen\. Spiel den ersten Ton/.test(await hint()), 'Pause sagt, wie es lief, und bremst nicht', await hint())
   await p.click('#pl-play'); await p.waitForTimeout(100); b = await s(); ok(b.play && b.from === a.goal && b.t < a.goal - 1.5 && b.t > a.goal - 3.5, 'Start zählt ein', `${b.t.toFixed(2)} vor ${b.from.toFixed(2)}`)
   await until(x => window.__player.state.t > x, a.goal + 1); await p.click('[data-rate="-1"]'); a = await s(); ok(a.play && a.rate === 1.2 && await p.textContent('#pl-rate') === '120 bpm', 'Tempo ändert sich im Spiel, ohne Neustart', await p.textContent('#pl-rate'))
   const end = a.bars.length; await until(x => window.__player.flow.song.bars.length > x, end); ok(true, 'Es kommt immer noch eine Runde')
@@ -412,7 +412,101 @@ async function endless() {
   await p.click('[data-a=endlos]'); await p.waitForSelector('.player'); a = await s(); ok(a.rate === 1.2 && a.roles === 'L' && a.t === 0, 'Neu geöffnet: von vorn im gewählten Tempo')
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless }
+// Die Taktleiste mit echten Berührungen bedienen
+const made = (n, left) => { const notes = []; for (let i = 0; i < n; i++) { for (let j = 0; j < 4; j++) notes.push({ p: 60 + [0, 2, 4, 5, 7][(i + j) % 5], s: i * 2.4 + j * 0.6, e: i * 2.4 + j * 0.6 + 0.55, q: 1, h: 'R' }); if (i >= left) notes.push({ p: 48, s: i * 2.4, e: i * 2.4 + 2.3, q: 4, h: 'L' }) } return { title: 'Eigenes', by: '', bpm: 100, meter: 4, beat: 0.6, pick: 0, hands: ['R', 'L'], notes: notes.sort((a, b) => a.s - b.s), bars: [...Array(n)].map((_, i) => i * 2.4), end: n * 2.4 } }
+async function strip(p) {
+  const f = await finger(p), sub = () => p.textContent('#pl-sub'), hint = () => p.textContent('#pl-hint')
+  const cells = () => p.locator('.strip i').evaluateAll(a => a.map(e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, on: e.classList.contains('on'), grip: /\b[az]\b/.test(e.className) } }))
+  const drag = async (x0, y0, x1, y1 = y0, last = 'touchEnd') => { await f.send('touchStart', x0, y0); await f.move(x0, y0, x1 - x0, y1 - y0); await p.waitForTimeout(60); const h = await hint(); await f.send(last); await p.waitForTimeout(60); return h }
+  return { f, sub, cells, drag, open: async h => { await p.goto(url + h); await p.waitForSelector('.way') }, whole: async () => { await p.click('text=Ganz durchgehen'); await p.waitForSelector('.strip') } }
+}
+// Taktleiste in Stücken: Antippen wählt einen Abschnitt, Wischen beliebige Takte, an den roten Griffen lässt sich die Auswahl ziehen
+async function bars() {
+  const p = await page(), { f, sub, cells, drag, open, whole } = await strip(p); await seed(p, { songs: { elang: made(100, 0) } })
+  await open('#stueck-ode'); await whole(); let c = await cells(), y = c[0].y
+  ok(c.length === 16 && c.every(q => q.on && !q.grip) && await p.getAttribute('[data-sec=all]', 'aria-pressed') === 'true', 'Am Anfang ist das ganze Stück gewählt, ohne Griffe')
+  const h = await drag(c[0].x, y, c[9].x); c = await cells()
+  ok(await sub() === 'Takt 1 bis 10' && h === 'Takt 1 bis 10' && c.every((q, i) => q.on === i < 10 && q.grip === (i === 0 || i === 9)), 'Wischen wählt Takt 1 bis 10', `${await sub()}, unterwegs ${h}`); await p.pic('takte')
+  ok(await p.evaluate(() => { const { st, groups } = window.__player.state, { bars, notes } = window.__player.song; return st.a === 0 && st.b === bars[10] && groups.at(-1).s < bars[10] && groups.flatMap(g => g.notes).length === notes.filter(n => n.s < bars[10] - 0.02).length }), 'und geübt werden genau diese Takte')
+  // Griffe: das andere Ende bleibt. Zieht man darüber hinaus, gilt alles vom Griff bis zum Finger.
+  await drag(c[9].r, y, c[6].r); let t = [await sub()]; await drag(c[0].l + 5, y, c[3].l + 5); t.push(await sub()); await drag(c[3].l, y, c[11].x); t.push(await sub()); await drag(c[11].r - 6, y, c[1].x); t.push(await sub())
+  ok(t.join() === 'Takt 1 bis 7,Takt 4 bis 7,Takt 4 bis 12,Takt 2 bis 12', 'Beide Griffe ziehen, auch über das andere Ende', t.join(', '))
+  await f.tap(c[1].l + 3, y); await p.waitForTimeout(60); t = [await sub()]; await f.tap(c[4].x, y); await p.waitForTimeout(60); t.push(await sub()); await drag(c[6].x, y, c[8].x); t.push(await sub()); await drag(c[2].x, y, c[5].x, y, 'touchCancel'); t.push(await sub())
+  ok(t.join() === 'Takt 2 bis 12,Takt 4 bis 6,Takt 7 bis 9,Takt 7 bis 9' && (await cells()).filter(q => q.on).length === 3, 'Tipp auf den Griff ändert nichts, Tipp auf Takte wählt den Abschnitt, Wischen gleich daneben beginnt neu, Abbruch lässt alles', t.join(', '))
+  await p.click('#pl-play'); await p.waitForTimeout(300); await drag(c[14].x, y, c[12].x); let q = await p.evaluate(() => { const { t, st } = window.__player.state; return { d: t - st.a, play: st.play } }); ok(!q.play && q.d < 0 && await sub() === 'Takt 13 bis 15', 'Wischen hält das Stück an, auch rückwärts gewischt', await sub())
+  // Hundert Takte stehen in zwei Zeilen, jeder Abschnitt ist breit genug zum Antippen, und Wischen geht über die Zeile hinaus
+  await open('#stueck-elang'); await whole(); c = await cells(); const w = await p.locator('.strip button').evaluateAll(a => Math.min(...a.map(b => b.getBoundingClientRect().width)))
+  await drag(c[0].x, c[0].y, c[79].x, c[79].y); t = [await sub()]; await drag(c[79].r, c[79].y, c[80].r, c[80].y); t.push(await sub()); await f.tap(c[61].x, c[61].y); await p.waitForTimeout(60); t.push(await sub())
+  ok(c.length === 100 && new Set(c.map(q => q.y)).size === 2 && w >= 36 && t.join() === 'Takt 1 bis 80,Takt 1 bis 81,Takt 61 bis 63', 'Langes Stück: zwei Zeilen, auf den Takt genau', `${t.join(', ')}, ${Math.round(w)} px`); await p.pic('takte-lang')
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+// Übeweg mit frei gewählten Takten: Jeder ganz enthaltene Abschnitt zählt für sich, und die Auswahl bleibt für die nächsten Schritte
+async function way() {
+  const p = await page(), { sub, cells, drag, open, whole } = await strip(p); await seed(p, { songs: { epause: made(8, 4) } })
+  const row = async (i, k) => (await p.locator(`.way tbody tr >> nth=${i} >> td button >> nth=${k}`).getAttribute('class')) === 'ok'
+  await open('#stueck-ode'); await whole(); const c = await cells(), y = c[0].y; let r, t
+  await drag(c[0].x, y, c[6].x); await p.click('[data-hand=R]'); await p.click('#pl-play'); await wait(p); r = await p.textContent('.result'); await p.click('.result >> text=Fertig')
+  ok(/^100 %/.test(r) && /Im Übeweg: 2 Felder geschafft/.test(r) && await row(0, 0) && await row(1, 0) && !await row(2, 0) && !await row(0, 1), 'Takt 1 bis 7 rechts: Abschnitt 1 bis 3 und 4 bis 6 sind im Übeweg geschafft, 7 bis 9 nicht', r)
+  await p.click('.way tbody tr >> nth=2 >> td button >> nth=0'); await p.waitForSelector('.strip'); t = await sub(); await drag(c[8].r, y, c[11].r); t += ', ' + await sub(); await p.click('#pl-play')
+  const n = await p.evaluate(async () => { // zwei Fehlgriffe, beide in Takt 7 bis 9
+    const end = window.__player.song.bars[9]; let n = 0
+    for (;;) { const s = window.__player.state, g = s.groups[s.gi]; if (!g || document.querySelector('.result')) return s.groups.filter(g => g.s < end - 0.02).length; if (n < 2 && g.s < end) { n++; key(g.notes[0].p + 1); key(g.notes[0].p + 1, false) } key(g.notes[0].p); key(g.notes[0].p, false); await new Promise(r => setTimeout(r, 40)) }
+  }); await p.waitForSelector('.result'); r = await p.textContent('.result')
+  ok(t === 'Takt 7 bis 9, Takt 7 bis 12' && +/^\d+/.exec(r)[0] >= 90 && r.includes(`Takt 7 bis 9: ${Math.round((n - 2) / n * 100)} %. Ab 90 % zählt das Feld.`), 'Größer gezogen: Für das Feld zählen nur seine eigenen Takte', r)
+  await p.click('.result >> text=Nochmal'); await wait(p); r = await p.textContent('.result'); ok(/^100 %/.test(r) && /Feld geschafft\. Weiter geht es mit Takt 1 bis 3, Links\./.test(r), 'Takt 10 bis 12 war schon geschafft, jetzt auch 7 bis 9', r)
+  await p.click('.result [data-p=next]'); await p.waitForSelector('.strip'); await drag(c[2].r, y, c[8].r); await p.click('#pl-play'); await wait(p); r = await p.textContent('.result'); ok(/3 Felder geschafft\. Weiter geht es mit Takt 1 bis 9, Zusammen\./.test(r), 'Weiter überspringt, was schon mitgespielt ist', r)
+  // und behält die eigene Auswahl, bis dort alles sitzt: erst zusammen, dann im Tempo. Danach kommt der nächste Abschnitt.
+  await p.click('.result [data-p=next]'); await p.waitForSelector('.strip'); t = await p.evaluate(() => { const { a, b, hand, mode } = window.__player.st; return [a, b === window.__player.song.bars[9], hand, mode].join() }); ok(t === '0,true,B,warten' && await sub() === 'Takt 1 bis 9', 'Weiter behält die eigene Auswahl', `${await sub()}, ${t}`)
+  await p.click('#pl-play'); await wait(p); r = await p.textContent('.result'); await p.click('.result [data-p=next]'); await p.waitForSelector('.strip'); t = await sub(); await p.evaluate(() => { window.__player.st.rate = 3 }); await p.click('#pl-play'); await robot(p); r += await p.textContent('.result')
+  ok(/Takt 1 bis 9, Tempo 60 %/.test(r) && t === 'Takt 1 bis 9' && /6 Felder geschafft\. Weiter geht es mit Takt 10 bis 12, Links\./.test(r), 'Sitzt die Auswahl in allen Schritten, geht es mit dem nächsten Abschnitt weiter', r)
+  // Hat eine Hand in einem Abschnitt Pause, hängt der Übeweg nicht daran fest
+  await p.click('.result >> text=Fertig'); await open('#stueck-epause'); await p.click('.way tbody tr >> nth=0 >> td button >> nth=1'); await p.evaluate(() => { window.__player.st.rate = 3 }); await p.click('#pl-play'); await p.waitForSelector('.result', { timeout: 30000 }); r = await p.textContent('.result')
+  ok(/hat diese Hand Pause/.test(r) && /Feld geschafft/.test(r), 'Nichts zu spielen heißt nicht durchgefallen', r); await p.click('.result >> text=Fertig')
+  // Im Tempo zählt nur, was schnell genug war: 85 % reichen für das Feld mit 60 %, nicht für das mit 90 %
+  await p.click('.way tbody tr >> nth=2 >> td button >> nth=3'); await p.waitForSelector('.strip'); await p.evaluate(() => { window.__player.st.rate = 0.85 }); await p.click('#pl-play'); await robot(p); r = await p.textContent('.result'); await p.click('.result >> text=Fertig')
+  ok(/^(9\d|100) %/.test(r) && /Feld geschafft\./.test(r) && await row(2, 3) && !await row(2, 4) && !await row(2, 2), 'Mit 85 % Tempo zählt das Feld für 60 %, das für 90 % nicht', r)
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+// Endlosmodus, Zeile oben: Warten oder im Tempo, welche Hand, welche Töne
+async function tune() {
+  const p = await page(), hint = () => p.textContent('#pl-hint'), set = (k, v) => p.click(`.tune [data-${k}=${v}]`), on = async () => (await p.locator('.tune [aria-pressed=true]').allTextContents()).join(', ')
+  const s = () => p.evaluate(() => { const { t, goal, gi, groups, run, st, need, used } = window.__player.state, { rounds, name, at, song } = window.__player.flow, r = at(t); return { t, goal, gi, used, play: st.play, hits: run.hit.size, extra: run.extra.length, need: [...need], next: groups[gi]?.s, own: groups.slice(gi).flatMap(g => g.notes.map(n => n.h)).filter((h, i, a) => a.indexOf(h) === i).join(''), size: groups[gi]?.notes.length, roles: rounds.map(r => r.role).join(''), name: name(r), a: r.a, first: song.notes.slice(0, rounds[1]?.first).map(n => n.p).join() } })
+  const start = async () => { await p.click('[data-a=endlos]'); await p.waitForSelector('.tune'); await p.waitForTimeout(100) }
+  /** Spielt n Griffe, so schnell es geht. slip(h) sagt, ob diese Hand vorher danebengreift. */
+  const rush = (n, slip = '', ms = 30) => p.evaluate(async ([n, slip, ms]) => { while (n--) { const { groups, gi } = window.__player.state, ns = groups[gi].notes, two = new Set(ns.map(x => x.h)).size > 1; if (two && slip) { const q = ns.filter(x => x.h === slip).map(x => x.p), x = slip === 'L' ? Math.min(...q) - 1 : Math.max(...q) + 1; key(x); key(x, false) } for (const x of ns) key(x.p); await new Promise(r => setTimeout(r, ms)); for (const x of ns) key(x.p, false) } }, [n, slip, ms])
+  await p.click('[aria-label=Einstellungen]'); await p.selectOption('#se-out', 'Testklavier'); await p.click('text=Schließen'); await start(); let a, b
+  ok(await on() === 'Im Tempo, Auto, Gemischt', 'Ohne Wahl bleibt es wie bisher', await on())
+  await set('hand', 'R'); a = await s(); await set('kind', 'chord'); b = await s(); ok(a.roles === 'R' && a.own === 'R' && b.own === 'R' && b.size === 3 && b.need.length === 3 && /Alberti/.test(b.name) && !b.play && b.t === b.goal, 'Rechts und Akkorde gewählt: Rechts spielt Dreiklänge', `${b.name}, ${b.need}`); await p.pic('endlos-rechts')
+  await set('kind', 'note'); await set('mode', 'warten'); a = await s(); ok(a.own === 'R' && a.size === 1 && await on() === 'Warten, Rechts, Einzeltöne' && /wartet auf jeden Ton/.test(await hint()), 'Einzeltöne und Warten', await hint())
+  // Warten: Der erste Ton zählt sofort, dann steht die Zeit vor dem nächsten, so lange es dauert. Danebengreifen hält nichts an.
+  await rush(1); await p.waitForTimeout(1300); a = await s(); await p.waitForTimeout(500); b = await s(); ok(a.play && a.hits === 1 && a.gi === 1 && a.t === a.next && b.t === a.t && await hint() === '', 'Die App wartet auf den nächsten Ton', b.t.toFixed(2))
+  await p.evaluate(() => { for (const x of [73, 75, 78]) { key(x); key(x, false) } }); a = await s(); ok(a.extra === 3 && a.play && a.gi === 1, 'Falsche Tasten halten den Strom beim Warten nicht an')
+  // Weggehen zählt nicht als Üben: Die Uhr springt eine halbe Minute weiter
+  await p.waitForTimeout(300); b = await s(); await p.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 31000 }); a = await s(); await p.waitForTimeout(400); const idle = (await s()).used - a.used; await rush(1); await p.waitForTimeout(700); const busy = (await s()).used - a.used - idle; ok(idle < 0.05 && busy > 0.4, 'Eine halbe Minute ohne Taste: Die Übezeit steht, bis wieder eine kommt', `${idle.toFixed(2)} s, dann ${busy.toFixed(2)} s`)
+  // Vorausspielen mit einem Akkord je Takt, über das Ende der Runde hinweg. Was die App dazwischen gehabt hätte, bleibt weg. Mehr als ein Dreiklang klingt nie auf einmal.
+  await set('kind', 'chord'); await p.evaluate(() => { const send = window.__out.send; window.__at = []; window.__out.send = d => { if (d[0] === 0x90) window.__at.push(Math.round(window.__player.state.t * 50)); send.call(window.__out, d) } })
+  await rush(10); await p.evaluate(() => { key(73); key(73, false) }); await rush(10); b = await s(); const many = await p.evaluate(() => Math.max(...Object.values(Object.groupBy(window.__at, x => x)).map(x => x.length)))
+  ok(b.gi === 20 && b.hits === 60 && b.extra === 1 && b.play && /^R{5,}$/.test(b.roles) && many <= 3, 'Vorausspielen geht über Runden hinweg, ohne hängen zu bleiben und ohne Tonhaufen', `${b.gi} Griffe, ${b.roles}, höchstens ${many} Töne auf einmal`)
+  await p.click('#pl-play'); ok(/^Pause\. Bisher 95 % auf Anhieb gefunden\. Spiel einfach weiter/.test(await hint()), 'Pause sagt auch beim Warten, wie es lief', await hint()); await rush(1); b = await s(); ok(b.play && b.gi === 21, 'und der nächste Griff setzt ihn ohne Umweg fort')
+  // Mitten im Lauf umstellen: Er steht am Anfang der laufenden Runde, davor bleibt alles
+  await set('hand', 'B'); a = await s(); ok(!a.play && near(a.goal, b.a, 0.01) && a.own.length === 2, 'Beide Hände gewählt: die laufende Runde beginnt neu', `${a.roles}, ${a.own}`)
+  ok(a.first === b.first && a.roles.slice(0, -1) === b.roles.slice(0, a.roles.length - 1) && a.roles.at(-1) === 'B' && !/Pause|Angehalten/.test(await hint()), 'Davor bleibt alles, wie es war', await hint())
+  await set('mode', 'tempo'); a = await s(); await p.evaluate(() => { for (const x of [...window.__player.state.need]) key(x) }); await p.waitForTimeout(1500); b = await s(); ok(!a.hits && !a.extra && b.play && b.t > a.t + 0.5 && b.next < b.t, 'Im Tempo läuft er nach dem ersten Griff von allein weiter, gewertet wird neu', b.t.toFixed(2))
+  // Automatisch: Die Hand, die danebengreift, übt danach allein, auch beim Warten
+  for (const h of ['L', 'R']) {
+    await p.click('[data-p=exit]'); await start(); await set('hand', 'auto'); await set('kind', 'chord'); await set('mode', 'warten'); await rush(16, '', 90); await rush(8, h, 90); await p.waitForTimeout(100); // unter 60 ms hielte der Echo-Filter gleiche Töne für die der App
+    a = await s(); ok(a.roles === 'LRB' + h && a.play && await p.textContent('#pl-rate') === '60 bpm', `${h} greift daneben, dann übt ${h} allein. Angehalten oder gebremst wird beim Warten nie`, a.roles)
+  }
+  // Hält links einen Akkord, während rechts spielt, bleibt die gezeichnete linke Hand liegen, bis sie wieder dran ist
+  await p.click('[data-p=exit]'); await start(); await set('hand', 'R'); await set('kind', 'note'); await set('kind', 'mix'); await set('hand', 'B') // über rechts und Einzeltöne landet man bei der Harfe
+  const lie = () => p.evaluate(() => ['L', 'R'].map(window.__player.state.segAt).join()), step = async n => { await rush(n, '', 90); await p.waitForTimeout(60); return lie() }, name = (await s()).name
+  const lies = [await lie(), await step(1), await step(6), await step(1)]; ok(/Harfe/.test(name) && lies.join(' ') === '0,0 0,0 0,0 1,1', 'Die haltende Hand bleibt liegen, bis sie wieder dran ist', `${name}: ${lies.join(' ')}`)
+  // Die Wahl überlebt Neuladen, steht aber nicht im Lernstand
+  await set('hand', 'L'); await set('kind', 'chord'); await p.click('[data-rate="1"]'); const old = await p.evaluate(() => localStorage['klavier.v1']); await reload(p); await start(); a = await s()
+  ok(await on() === 'Warten, Links, Akkorde' && a.roles === 'L' && await p.textContent('#pl-rate') === '65 bpm' && !/warten|chord/.test(old), 'Beim nächsten Mal ist alles noch eingestellt, außerhalb des Lernstands', `${await on()}, ${await p.textContent('#pl-rate')}`)
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

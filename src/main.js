@@ -1,9 +1,9 @@
 // Ansichten und Navigation.
 import { UNITS, LESSONS, SOURCES } from './path.js'
 import { SONGS, LEVEL } from './songs.js'
-import { fromShort, prepare, readFile, assemble, noteName, why, barSpan, moveLabel, parsePitch } from './music.js'
+import { fromShort, prepare, readFile, assemble, noteName, why, barSpan, barAt, moveLabel, parsePitch } from './music.js'
 import { alternatives, isBlack } from './fingering.js'
-import { db, save, persistent, backup, restore, record, passed, due, day, midi, connect, tone } from './io.js'
+import { db, save, persistent, backup, restore, record, passed, due, day, midi, connect, tone, last, saveLast } from './io.js'
 import { openPlayer, COL } from './player.js'
 import { createStream } from './stream.js'
 import { esc, icon, keyboardSvg, figure } from './ui.js'
@@ -84,7 +84,7 @@ function heute() {
     <li><div><b>Auffrischen</b>${d.length ? '' : '<p class="mut">Heute ist nichts fällig. Geübtes kommt nach 1, 3, 7, 16 und 35 Tagen wieder.</p>'}</div>${d.map(x => `<button class="row" ${x.a}><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span>${icon('play')}</button>`).join('')}</li>
     ${l ? `<li><div><b>Neue Lektion</b></div><button class="row" data-a="lesson" data-l="${l.id}"><span><b>${esc(l.title)}</b><small>${l.d?.length || 0} Übungen${l.z ? `, ${l.z.length} ${l.z.length > 1 ? 'Fragen' : 'Frage'}` : ''}</small></span>${icon('play')}</button></li>` : ''}
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find(x => x[0] === c.n[1])[1]}` : 'Ganz durchspielen'}</small></span>${icon('play')}</button></li>
-    <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Erst jede Hand allein, dann beide.</small></span>${icon('play')}</button></li></ol></div>
+    <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon('play')}</button></li></ol></div>
   <aside><h2>Diese Woche</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map(x => x.join(' ')).join(', ')}">${week.map(([n, m]) => `<div><em>${m || ''}</em><i style="height:${m ? Math.max(6, m / max * 100) : 0}%"></i><span>${n}</span></div>`).join('')}</div><p class="mut">Gespielte Minuten je Tag. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? '' : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
   <footer class="wrap ver">Version __VERSION__</footer>`
@@ -139,7 +139,7 @@ function songPage(id) {
   return `<section class="wrap"><a class="up" href="#stuecke">${icon('back')} Stücke</a><h1>${esc(s.title)}</h1><p class="lead">${esc(s.by || '')}</p>
   <p>${s.bars.length - (s.pick || 0)} Takte, ${s.bpm} Schläge pro Minute. ${s.hands.map(h => `${handName(h)} ${mv(h)} ${mv(h) === 1 ? 'Lagenwechsel' : 'Lagenwechsel'}`).join(', ')}.</p>
   <div class="acts"><button class="go big" ${nc ? `data-a="cell" data-id="${esc(id)}" data-i="${nc[0]}" data-k="${nc[1]}"` : `data-a="whole" data-id="${esc(id)}" data-m="tempo"`}>${icon('play')}<span>${nc ? `Weiter: ${secName(s, nc[0])}, ${st.find(x => x[0] === nc[1])[1]}` : 'Ganz im Tempo'}</span></button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="whole" data-id="${esc(id)}" data-m="warten">Ganz durchgehen</button><button class="tb" data-a="fs" data-id="${esc(id)}">Fingersatz ändern</button></div>
-  <h2>Übeweg</h2><p class="mut">Ein Abschnitt nach dem anderen, von links nach rechts. Du kannst jedes Feld direkt antippen.</p>
+  <h2>Übeweg</h2><p class="mut">Ein Abschnitt nach dem anderen, von links nach rechts. Du kannst jedes Feld direkt antippen. Andere Takte wählst du beim Spielen in der Leiste oben. Auch dann zählt jeder Abschnitt, den du ganz spielst.</p>
   <div class="scroll"><table class="way"><thead><tr><th scope="col">Abschnitt</th>${st.map(x => `<th scope="col">${x[1]}</th>`).join('')}</tr></thead><tbody>${s.sections.map((q, i) => `<tr><th scope="row">${secName(s, i)}</th>${st.map(x => { const ok = passed(cell(id, i, x[0])), nw = nc && nc[0] === i && nc[1] === x[0], b = db().items[cell(id, i, x[0])]?.best; return `<td><button data-a="cell" data-id="${esc(id)}" data-i="${i}" data-k="${x[0]}" class="${ok ? 'ok' : nw ? 'now' : ''}" aria-label="${secName(s, i)}, ${x[1]}${ok ? ', geschafft' : ''}">${ok ? icon('check') : b ? Math.round(b * 100) + ' %' : nw ? icon('play') : ''}</button></td>` }).join('')}</tr>`).join('')}</tbody></table></div>
   ${s.builtin ? '' : `<p class="foot"><button class="tb${V.del === id ? ' del' : ''}" data-a="del" data-id="${esc(id)}">${V.del === id ? 'Wirklich löschen?' : 'Stück löschen'}</button></p>`}</section>`
 }
@@ -252,16 +252,35 @@ function playDrill(l, i, mode) {
     return ok ? { ok, go: V.tab === 'heute' && was ? null : afterDrill(l), note: was ? 'Sitzt noch.' : lessonDone(l) ? 'Lektion geschafft. Morgen kommt sie zum Auffrischen.' : 'Übung geschafft.' } : {}
   } })
 }
-function playCell(id, i, k) {
+/** Liegt Abschnitt q ganz in dem, was ein Durchlauf umfasst? */
+const inside = (q, r) => q.a > r.a - 0.01 && q.b < r.b + 0.01
+/** Passt ein Durchlauf zu einem Schritt des Übewegs? */
+const fits = (r, x) => !r.cut && r.hand === x.hand && r.mode === x.mode && r.rate > (x.rate || 0) - 0.01
+/** Was ein Durchlauf für den Übeweg hergibt: Jeder Abschnitt, der ganz in der Auswahl liegt, zählt für sich, ab 90 %. Weggenommen wird hier nichts. Gibt die Zahl der neu geschafften Felder zurück. */
+function credit(s, id, r) {
+  let n = 0
+  for (const [k, , x] of stepsOf(s)) if (fits(r, x)) s.sections.forEach((q, i) => {
+    const c = cell(id, i, k), acc = inside(q, r) ? r.part(q.a, q.b) : 0
+    if (acc >= 0.9) { n += !passed(c); record(c, true, acc, false) }
+  })
+  save()
+  return n
+}
+const fields = n => (n > 1 ? `${n} Felder geschafft.` : 'Feld geschafft.')
+/** Stück frei öffnen. Was dabei geschafft wird, steht danach im Übeweg. */
+const free = (id, o) => play(song(id), { ...o, onFinger: (n, f) => setFinger(id, n, f), onResult(r) { const n = credit(song(id), id, r); return n ? { note: `Im Übeweg: ${fields(n)}` } : {} } })
+/** Feld im Übeweg: Abschnitt i, Schritt k. span = selbst gewählte Takte, die über den Abschnitt hinausgehen. Sie bleiben für die nächsten Schritte gewählt, bis dort alles sitzt. */
+function playCell(id, i, k, span) {
   const s = song(id), q = s.sections[i], c = stepsOf(s).find(x => x[0] === k)
   if (!c) return
   S().lastSong = id; save()
-  play(s, { ...c[2], a: q.a, b: q.b, onFinger: (n, f) => setFinger(id, n, f), onResult(r) {
-    if (!r.whole || r.hand !== c[2].hand || r.mode !== c[2].mode || r.rate < (c[2].rate || 0) - 0.01) return {}
-    const ok = r.acc >= 0.9, was = passed(cell(id, i, k))
-    record(cell(id, i, k), ok, r.acc)
-    const n = nextCell(s, id)
-    return { ok, go: ok && n && !(V.tab === 'heute' && was) ? ['Weiter', () => playCell(id, n[0], n[1])] : null, note: ok ? `Feld geschafft.${n ? ` Weiter geht es mit ${secName(s, n[0])}, ${stepsOf(s).find(x => x[0] === n[1])[1]}.` : ' Alle Abschnitte sitzen.'}` : 'Ab 90 % zählt das Feld.' }
+  play(s, { ...c[2], a: span?.a ?? q.a, b: span?.b ?? q.b, onFinger: (n, f) => setFinger(id, n, f), onResult(r) {
+    const own = fits(r, c[2]) && inside(q, r), was = passed(cell(id, i, k)), acc = r.part(q.a, q.b), ok = acc >= 0.9, n = credit(s, id, r)
+    if (!own) return n ? { note: fields(n) } : {}
+    if (!ok) record(cell(id, i, k), false, acc)
+    const nx = nextCell(s, id), more = r.a < q.a - 0.01 || r.b > q.b + 0.01, on = nx && inside(s.sections[nx[0]], r) ? r : null
+    const where = nx && (on ? `Takt ${barSpan(s, barAt(s, r.a), barAt(s, r.b - 0.05), ' bis ')}` : secName(s, nx[0]))
+    return { ok, go: ok && nx && !(V.tab === 'heute' && was) ? ['Weiter', () => playCell(id, nx[0], nx[1], on)] : null, note: ok ? `${fields(n)}${nx ? ` Weiter geht es mit ${where}, ${stepsOf(s).find(x => x[0] === nx[1])[1]}.` : ' Alle Abschnitte sitzen.'}` : `${more ? `${secName(s, i)}: ${Math.round(acc * 100)} %. ` : ''}Ab 90 % zählt das Feld.` }
   } })
 }
 
@@ -291,12 +310,16 @@ function route() {
 const act = {
   tab: d => go(d.t), midi: () => connect(), settings, lesson: d => go('pfad', d.l), song: d => go('stuecke', d.id),
   drill: d => playDrill(LESSONS.find(l => l.id === d.l), +d.i, d.m), cell: d => playCell(d.id, +d.i, d.k),
-  whole: d => { S().lastSong = d.id; save(); play(song(d.id), { mode: d.m, rate: d.m === 'warten' ? 0.8 : 1, onFinger: (n, f) => setFinger(d.id, n, f) }) },
-  endlos: () => { const s = createStream({ size: S().size }); if (V.stream) s.top = V.stream.top; V.stream = s; play(s.song, { flow: s, mode: 'tempo', rate: s.top }) },
+  whole: d => { S().lastSong = d.id; save(); free(d.id, { mode: d.m, rate: d.m === 'warten' ? 0.8 : 1 }) },
+  endlos: () => {
+    const w = { mode: 'tempo', rate: 0.6, ...last.endlos }, s = createStream({ size: S().size, hand: w.hand, kind: w.kind })
+    s.top = w.rate
+    play(s.song, { flow: s, mode: w.mode, rate: w.rate, onSet(x) { last.endlos = x; saveLast() } })
+  },
   quiz: d => { const l = LESSONS.find(x => x.id === d.l), f = +d.f; (V.quiz ||= {})[d.l + d.i] = f; if (f === l.z[d.i].a) record(`z:${d.l}:${d.i}`, true, 1); keep() },
   fs: d => { V.fs = { id: d.id, hand: 'R', page: 0, note: null }; go('fingersatz') },
   fshand: d => { V.fs.hand = d.h; keep() }, fspage: d => { V.fs.page += +d.d; V.fs.note = null; keep() },
-  fsplay: () => { const id = V.fs.id, s = song(id), q = s.sections[V.fs.page]; play(s, { a: q.a, b: q.b, hand: V.fs.hand, mode: 'warten', rate: 0.75, onFinger: (n, f) => setFinger(id, n, f) }) },
+  fsplay: () => { const id = V.fs.id, q = song(id).sections[V.fs.page]; free(id, { a: q.a, b: q.b, hand: V.fs.hand, mode: 'warten', rate: 0.75 }) },
   fsreset: () => { delete db().fing[V.fs.id]; save(); keep() },
   note: d => { V.fs.note = +d.n; tone(song(V.fs.id).notes[d.n].p, 0.5); keep() },
   setf: d => { setFinger(V.fs.id, +d.n, +d.f); keep() },

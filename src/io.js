@@ -22,14 +22,18 @@ export function restore(t) {
 export const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 export const plusDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return day(d) }
 
+// Zuletzt gewählte Einstellungen im Spieler. Sie liegen neben dem Lernstand, nicht darin: Gehen sie verloren, fehlt kein Fortschritt.
+export const last = (() => { try { return JSON.parse(localStorage.getItem('klavier.zuletzt')) || {} } catch { return {} } })()
+export const saveLast = () => { try { localStorage.setItem('klavier.zuletzt', JSON.stringify(last)) } catch { /* dann eben nur bis zum Schließen */ } }
+
 // Wiedervorlage in wachsenden Abständen. Misslingt es, geht es morgen weiter.
 const STEPS = [1, 3, 7, 16, 35]
-export function record(id, ok, acc) {
+export function record(id, ok, acc, keep = true) {
   const it = (mem.items[id] ||= { n: -1, best: 0 })
   it.best = Math.max(it.best, acc)
   it.last = day()
   if (ok && (it.n < 0 || !it.due || it.due <= day())) { it.n = Math.min(it.n + 1, STEPS.length - 1); it.due = plusDays(STEPS[it.n]) } else if (!ok && it.n >= 0 && it.due <= day()) { it.n = 0; it.due = plusDays(1) }
-  save()
+  if (keep) save()
   return it
 }
 export const passed = id => (mem.items[id]?.n ?? -1) >= 0
