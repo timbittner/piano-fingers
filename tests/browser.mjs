@@ -164,6 +164,36 @@ async function today() {
   ok((await rows()).join() === [...ls.slice(0, 4), ls[6]].join(), 'Ohne Stück: vier leichte Übungen und die schwerste', (await rows()).join(' '))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
+// „Stelle üben“ spielt nur ein paar Takte. Danach geht es zurück zum Ganzen, auch ohne Taktleiste.
+async function spot() {
+  const st = p => p.evaluate(() => { const { st } = window.__player.state, { song } = window.__player; return { mode: st.mode, rate: st.rate, bars: [st.a, st.b].map(x => [...song.bars, song.end].findIndex(q => Math.abs(q - x) < 0.01)).join('-') } })
+  const go = p => p.textContent('.result .go'), acts = p => p.locator('.result button').allTextContents()
+  const slip = async p => { await p.evaluate(() => { key(61); key(61, false) }); await wait(p) }
+  const drill = async () => {
+    const p = await page(); await p.goto(url + '#lektion-v3'); await p.click('.dr >> nth=0 >> text=Im Tempo'); await p.click('#pl-play'); await p.waitForSelector('.result', { timeout: 30000 })
+    await p.click('text=Stelle üben'); let x = await st(p); ok(x.bars === '0-2' && x.mode === 'warten', 'Stelle üben: nur die Takte um den Fehler', x.bars); ok(await p.textContent('#pl-hint') === 'Jetzt nur Takt 1 bis 2.', 'Stelle üben sagt, welche Takte kommen')
+    await wait(p); ok(await go(p) === 'Wieder ganz' && !(await acts(p)).includes('Jetzt im Tempo'), 'Nach der Stelle geht es zurück zum Ganzen', (await acts(p)).join(', ')); await p.pic('stelle')
+    await p.click('.result .go'); x = await st(p); ok(x.bars === '0-4' && x.mode === 'tempo' && x.rate === 1, 'Wieder ganz, im Modus von vorher', JSON.stringify(x))
+    await robot(p); ok(await p.locator('text=Übung geschafft').count() === 1, 'Danach zählt die Übung'); ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+  }
+  const top = async () => {
+    const p = await page(); await p.goto(url + '#lektion-v3'); await p.click('.dr >> nth=0 >> text=Langsam'); await p.click('#pl-play'); await slip(p); await p.click('text=Stelle üben'); await slip(p)
+    ok(await go(p) === 'Stelle nochmal' && (await acts(p)).includes('Wieder ganz'), 'Sitzt die Stelle nicht, kommt sie zuerst nochmal', (await acts(p)).join(', '))
+    await p.click('.result .go'); ok((await st(p)).bars === '0-2', 'Stelle nochmal bleibt bei der Stelle')
+    await p.click('[data-mode=tempo]'); ok((await st(p)).bars === '0-4', 'Moduswechsel holt die ganze Übung zurück'); ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+  }
+  const cell = async () => {
+    const p = await page(); await p.goto(url + '#stueck-ode'); await p.click('.way .now'); await p.waitForSelector('.player'); const x = await st(p); await p.click('#pl-play'); await slip(p); await p.click('.result >> text=Stelle üben'); await wait(p)
+    ok(/^Wieder Takt 1 bis \d$/.test(await go(p)), 'Im Übeweg zurück zum Abschnitt', await go(p)); await p.click('.result .go'); ok((await st(p)).bars === x.bars, 'Der Abschnitt ist wieder gewählt', x.bars); ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+  }
+  const past = async () => {
+    const p = await page(); await p.goto(url + '#stueck-ode'); await p.click('.way .now'); await p.waitForSelector('.player'); await p.click('[data-mode=tempo]'); await p.click('#pl-play')
+    // Der erste Ton nach dem Ausschnitt, pünktlich gespielt
+    const [, played] = await Promise.all([robot(p), p.evaluate(() => new Promise(res => { const f = () => { const s = window.__player.state, n = window.__player.song.notes.find(n => n.h === 'R' && n.s > s.st.b - 0.02); if (s.t >= n.s) { key(n.p); key(n.p, false); res(true) } else setTimeout(f, 8) }; f() }))])
+    ok(played && await p.textContent('.result .big') === '100 %', 'Weiterspielen über den Ausschnitt hinaus kostet nichts', await p.textContent('.result')); ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+  }
+  await Promise.all([drill(), top(), cell(), past()])
+}
 // Finger im Spieler ändern, Ende im Warten-Modus, Knopffarben
 async function fingers() {
   const p = await page()
@@ -537,7 +567,7 @@ async function tune() {
   ok(await on() === 'Warten, Links, Akkorde' && a.roles === 'L' && await p.textContent('#pl-rate') === '65 bpm' && !/warten|chord/.test(old), 'Beim nächsten Mal ist alles noch eingestellt, außerhalb des Lernstands', `${await on()}, ${await p.textContent('#pl-rate')}`)
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
+const all = { spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

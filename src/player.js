@@ -92,6 +92,7 @@ export function openPlayer(root, song, o) {
   let round = null, done = 0, why = '' // laufende Runde, letzter geprüfter Takt, und warum der Strom steht: 'fell' = auseinandergefallen, 'new' = umgestellt
   let sw = null, swept = false // Finger auf der Taktleiste: { id, x, y, to, knob, on, from, till }, und ob der letzte gewischt hat statt zu tippen
   let touched = 0 // letzter Tastendruck
+  let home = null // Auswahl, Modus und Tempo vor „Stelle üben“, solange nur die Stelle gewählt ist
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const seg = (name, key, list) => `<div class="seg" role="group" aria-label="${name}">${list.map(([k, n]) => `<button data-${key}="${k}" class="h${k}">${n}</button>`).join('')}</div>`
@@ -316,6 +317,8 @@ export function openPlayer(root, song, o) {
     const win = WIN * st.rate
     for (const g of groups) { if (g.s > t + win) break; if (g.s < t - win || g.s < run.from - 0.02) continue; for (const n of g.notes) if (n.p === p && !run.hit.has(n.i) && (!best || Math.abs(n.s - t) < Math.abs(best.s - t))) best = n }
     if (!best && along(p)) return
+    // Wer über das Ende der Auswahl hinaus richtig weiterspielt, macht keinen Fehler
+    if (!best && song.notes.some(n => n.p === p && mine(n) && n.s > st.b - 0.02 && Math.abs(n.s - t) <= win)) return
     if (best) { run.hit.set(best.i, (t - best.s) / st.rate); run.miss.delete(best.i); run.why.delete(best.i); flash.push({ p, ok: true, at: performance.now() }) } else if (t > run.from - 0.3) {
       const [k, d] = blame(p), at = performance.now()
       run.extra.push({ p, t, k }); flash.push({ p, ok: false, off: k === 'off', at })
@@ -398,15 +401,17 @@ export function openPlayer(root, song, o) {
     if (st.mode === 'tempo') say.push(...reasons())
     else if (worst) say.push(`Die meisten Fehler liegen ${barNo(song, +worst[0]) ? 'in' : 'im'} ${barName(song, +worst[0])}.`)
     if (!did.length) say.push('In diesen Takten hat diese Hand Pause.')
-    if (!say.length && acc >= 0.95) say.push(st.mode === 'warten' ? 'Sauber. Jetzt im Tempo.' : st.rate < 1 ? 'Sauber. Du kannst schneller werden.' : 'Sauber gespielt.')
+    if (!say.length && acc >= 0.95) say.push(st.mode === 'warten' ? (home ? 'Die Stelle sitzt.' : 'Sauber. Jetzt im Tempo.') : st.rate < 1 ? 'Sauber. Du kannst schneller werden.' : 'Sauber gespielt.')
     if (run.cut && o.onResult) say.push('Du hast gespult. Für den Lernstand zählt nur ein Durchlauf am Stück.')
     // Der erste Knopf ist der empfohlene Schritt
     follow = go
-    const acts = [go && ['next', go[0]], ok && !go && ['exit', 'Fertig'], next && ['tempo', 'Jetzt im Tempo'], worst && ['spot', 'Stelle üben'], ['again', 'Nochmal'], (go || !ok) && ['exit', 'Fertig']].filter(Boolean)
+    const whole = home && !ok && ['whole', `Wieder ${home.a < 0.01 && home.b > song.end - 0.01 ? 'ganz' : span(home)}`], firm = acc >= 0.9
+    const acts = [go && ['next', go[0]], ok && !go && ['exit', 'Fertig'], next && !home && ['tempo', 'Jetzt im Tempo'], firm && whole, whole ? ['again', 'Stelle nochmal'] : worst && ['spot', 'Stelle üben'], whole ? !firm && whole : ['again', 'Nochmal'], (go || !ok) && ['exit', 'Fertig']].filter(Boolean)
     $('pl-res').innerHTML = `<div class="result" role="dialog" aria-label="Ergebnis"><div class="big">${pct(acc)}</div><div><b>${st.mode === 'warten' ? 'ohne Fehlgriff' : 'getroffen'}</b>${say.map(x => `<p>${x}</p>`).join('')}${note ? `<p class="won">${note}</p>` : ''}</div>
       <div class="acts">${acts.map(([k, n], i) => `<button class="${i ? 'tb' : 'go'}" data-p="${k}" data-bar="${worst?.[0] ?? ''}">${n}</button>`).join('')}</div></div>`
     ui()
   }
+  const span = ({ a, b }) => `Takt ${barSpan(song, barAt(song, a), barAt(song, b - 0.05), ' bis ')}`
   const pct = x => Math.round(x * 100) + ' %'
   let tt = 0 // läuft, solange eine Meldung steht
   function toast(m) { $('pl-hint').textContent = m; clearTimeout(tt); tt = setTimeout(() => { tt = 0; if (!dead) ui() }, 2600) }
@@ -423,8 +428,7 @@ export function openPlayer(root, song, o) {
     $('pl-staff').setAttribute('aria-pressed', !!S.staff)
     $('pl-play').innerHTML = st.play ? icon('pause') + '<span>Pause</span>' : icon('play') + '<span>Start</span>'
     if (!flow) $('pl-redo').style.visibility = run?.on ? '' : 'hidden' // Platz bleibt frei, damit nichts springt
-    const barsOf = `Takt ${barSpan(song, barAt(song, st.a), barAt(song, st.b - 0.05), ' bis ')}`
-    $('pl-sub').textContent = flow ? flow.name(flow.at(t)) : song.bars.length > 1 ? barsOf : song.by || ''
+    $('pl-sub').textContent = flow ? flow.name(flow.at(t)) : song.bars.length > 1 ? span(st) : song.by || ''
     hint()
   }
   /** Taktleiste unter dem Kopf: ein Kästchen je Takt, in Abschnitten zusammengefasst. Lange Stücke bekommen zwei oder drei Zeilen, damit jeder Abschnitt breit genug zum Antippen bleibt. */
@@ -475,7 +479,7 @@ export function openPlayer(root, song, o) {
     sw = null
     swept = q.on || q.knob
     if (!q.on) return
-    if (e.type === 'pointercancel') ui(); else setLoop(song.bars[q.from], song.bars[q.till + 1] ?? song.end)
+    if (e.type === 'pointercancel') ui(); else { home = null; setLoop(song.bars[q.from], song.bars[q.till + 1] ?? song.end) }
   }
   function hint() {
     if (tt) return
@@ -483,7 +487,7 @@ export function openPlayer(root, song, o) {
     const s = sw?.on ? `Takt ${barSpan(song, sw.from, sw.till, ' bis ')}` : sc?.on || goal != null && st.play ? bar : st.play ? '' : flow && (run.on || here) ? idle() : goal != null && !flow ? `Weiter ab ${bar}.` : here ? tip : 'Kein Klavier verbunden. Du kannst die Tasten unten antippen.'
     if ($('pl-hint').textContent !== s) $('pl-hint').textContent = s
   }
-  function setLoop(a, b) { st.a = a; st.b = b; pause(); $('pl-res').innerHTML = ''; run = null; reset(); tv = t; ui() }
+  function setLoop(a, b) { if (home && a < home.a + 0.01 && b > home.b - 0.01) home = null; st.a = a; st.b = b; pause(); $('pl-res').innerHTML = ''; run = null; reset(); tv = t; ui() }
   const onClick = e => {
     const b = e.target.closest('button')
     if (!b) return
@@ -492,14 +496,16 @@ export function openPlayer(root, song, o) {
     closePick()
     if (swept && b.closest('.strip')) { swept = false; return } // Ende eines Wischers oder ein Tipp auf den Griff, kein neuer Abschnitt
     if (flow && (d.mode || d.hand || d.kind)) { tune(d); return }
-    if (d.mode) { st.mode = d.mode; setLoop(st.a, st.b) }
+    // Ohne Taktleiste gäbe es sonst keinen Weg aus der Stelle heraus
+    if (d.mode) { const { a, b } = home && song.sections.length < 2 ? home : st; st.mode = d.mode; setLoop(a, b) }
     if (d.hand) { st.hand = d.hand; setLoop(st.a, st.b) }
     if (d.rate) { pace(st.rate + d.rate * 0.05); if (flow) { flow.top = st.rate; keep() } else if (st.mode === 'tempo' && st.play) { again(); return } ui() }
-    if (d.sec) { if (d.sec === 'all') setLoop(0, song.end); else { const s = song.sections[d.sec]; setLoop(s.a, s.b) } }
+    if (d.sec) { home = null; if (d.sec === 'all') setLoop(0, song.end); else { const s = song.sections[d.sec]; setLoop(s.a, s.b) } }
     if (d.p === 'play') toggle()
     if (d.p === 'again') again()
     if (d.p === 'redo') redo()
     if (d.p === 'tempo') { st.mode = 'tempo'; st.rate = 1; setLoop(st.a, st.b); start() }
+    if (d.p === 'whole') { const { a, b, mode, rate } = home; Object.assign(st, { mode, rate }); setLoop(a, b); start() }
     if (d.p === 'exit') { close(); o.onExit?.() }
     if (d.p === 'next') { close(); o.onExit?.(); follow[1]() }
     if (d.p === 'repeat') { st.repeat = !st.repeat; ui() }
@@ -507,8 +513,10 @@ export function openPlayer(root, song, o) {
     if (d.p === 'staff') { S.staff = !S.staff; save(); layout(); ui() }
     if (d.p === 'spot') {
       const i = +d.bar, bars = [...song.bars, song.end]
+      home ||= { a: st.a, b: st.b, mode: st.mode, rate: st.rate }
       st.mode = 'warten'; st.rate = Math.min(st.rate, 0.75)
       setLoop(bars[Math.max(0, i - 1)], bars[Math.min(bars.length - 1, i + 2)]); start()
+      if (home) toast(`Jetzt nur ${span(st)}.`)
     }
   }
   const KEYS = 'awsedftgyhujkolpö'

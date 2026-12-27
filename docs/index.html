@@ -1888,6 +1888,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     let round = null, done = 0, why2 = "";
     let sw = null, swept = false;
     let touched = 0;
+    let home = null;
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const seg = (name, key, list) => `<div class="seg" role="group" aria-label="${name}">${list.map(([k, n]) => `<button data-${key}="${k}" class="h${k}">${n}</button>`).join("")}</div>`;
     root.innerHTML = `<section class="player" aria-label="Spieler">
@@ -2215,6 +2216,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         for (const n of g.notes) if (n.p === p && !run.hit.has(n.i) && (!best || Math.abs(n.s - t) < Math.abs(best.s - t))) best = n;
       }
       if (!best && along(p)) return;
+      if (!best && song2.notes.some((n) => n.p === p && mine(n) && n.s > st.b - 0.02 && Math.abs(n.s - t) <= win)) return;
       if (best) {
         run.hit.set(best.i, (t - best.s) / st.rate);
         run.miss.delete(best.i);
@@ -2328,14 +2330,16 @@ body.playing { overflow: hidden; background: var(--pet) }
       if (st.mode === "tempo") say.push(...reasons());
       else if (worst) say.push(`Die meisten Fehler liegen ${barNo(song2, +worst[0]) ? "in" : "im"} ${barName(song2, +worst[0])}.`);
       if (!did.length) say.push("In diesen Takten hat diese Hand Pause.");
-      if (!say.length && acc >= 0.95) say.push(st.mode === "warten" ? "Sauber. Jetzt im Tempo." : st.rate < 1 ? "Sauber. Du kannst schneller werden." : "Sauber gespielt.");
+      if (!say.length && acc >= 0.95) say.push(st.mode === "warten" ? home ? "Die Stelle sitzt." : "Sauber. Jetzt im Tempo." : st.rate < 1 ? "Sauber. Du kannst schneller werden." : "Sauber gespielt.");
       if (run.cut && o.onResult) say.push("Du hast gespult. Für den Lernstand zählt nur ein Durchlauf am Stück.");
       follow = go2;
-      const acts = [go2 && ["next", go2[0]], ok && !go2 && ["exit", "Fertig"], next && ["tempo", "Jetzt im Tempo"], worst && ["spot", "Stelle üben"], ["again", "Nochmal"], (go2 || !ok) && ["exit", "Fertig"]].filter(Boolean);
+      const whole = home && !ok && ["whole", `Wieder ${home.a < 0.01 && home.b > song2.end - 0.01 ? "ganz" : span(home)}`], firm = acc >= 0.9;
+      const acts = [go2 && ["next", go2[0]], ok && !go2 && ["exit", "Fertig"], next && !home && ["tempo", "Jetzt im Tempo"], firm && whole, whole ? ["again", "Stelle nochmal"] : worst && ["spot", "Stelle üben"], whole ? !firm && whole : ["again", "Nochmal"], (go2 || !ok) && ["exit", "Fertig"]].filter(Boolean);
       $("pl-res").innerHTML = `<div class="result" role="dialog" aria-label="Ergebnis"><div class="big">${pct(acc)}</div><div><b>${st.mode === "warten" ? "ohne Fehlgriff" : "getroffen"}</b>${say.map((x) => `<p>${x}</p>`).join("")}${note ? `<p class="won">${note}</p>` : ""}</div>
       <div class="acts">${acts.map(([k, n], i) => `<button class="${i ? "tb" : "go"}" data-p="${k}" data-bar="${worst?.[0] ?? ""}">${n}</button>`).join("")}</div></div>`;
       ui();
     }
+    const span = ({ a, b }) => `Takt ${barSpan(song2, barAt(song2, a), barAt(song2, b - 0.05), " bis ")}`;
     const pct = (x) => Math.round(x * 100) + " %";
     let tt = 0;
     function toast(m) {
@@ -2360,8 +2364,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       $("pl-staff").setAttribute("aria-pressed", !!S2.staff);
       $("pl-play").innerHTML = st.play ? icon("pause") + "<span>Pause</span>" : icon("play") + "<span>Start</span>";
       if (!flow) $("pl-redo").style.visibility = run?.on ? "" : "hidden";
-      const barsOf = `Takt ${barSpan(song2, barAt(song2, st.a), barAt(song2, st.b - 0.05), " bis ")}`;
-      $("pl-sub").textContent = flow ? flow.name(flow.at(t)) : song2.bars.length > 1 ? barsOf : song2.by || "";
+      $("pl-sub").textContent = flow ? flow.name(flow.at(t)) : song2.bars.length > 1 ? span(st) : song2.by || "";
       hint();
     }
     function row() {
@@ -2415,7 +2418,10 @@ body.playing { overflow: hidden; background: var(--pet) }
       swept = q.on || q.knob;
       if (!q.on) return;
       if (e.type === "pointercancel") ui();
-      else setLoop(song2.bars[q.from], song2.bars[q.till + 1] ?? song2.end);
+      else {
+        home = null;
+        setLoop(song2.bars[q.from], song2.bars[q.till + 1] ?? song2.end);
+      }
     }
     function hint() {
       if (tt) return;
@@ -2424,6 +2430,7 @@ body.playing { overflow: hidden; background: var(--pet) }
       if ($("pl-hint").textContent !== s) $("pl-hint").textContent = s;
     }
     function setLoop(a, b) {
+      if (home && a < home.a + 0.01 && b > home.b - 0.01) home = null;
       st.a = a;
       st.b = b;
       pause();
@@ -2453,8 +2460,9 @@ body.playing { overflow: hidden; background: var(--pet) }
         return;
       }
       if (d.mode) {
+        const { a, b: b2 } = home && song2.sections.length < 2 ? home : st;
         st.mode = d.mode;
-        setLoop(st.a, st.b);
+        setLoop(a, b2);
       }
       if (d.hand) {
         st.hand = d.hand;
@@ -2472,6 +2480,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         ui();
       }
       if (d.sec) {
+        home = null;
         if (d.sec === "all") setLoop(0, song2.end);
         else {
           const s = song2.sections[d.sec];
@@ -2485,6 +2494,12 @@ body.playing { overflow: hidden; background: var(--pet) }
         st.mode = "tempo";
         st.rate = 1;
         setLoop(st.a, st.b);
+        start();
+      }
+      if (d.p === "whole") {
+        const { a, b: b2, mode, rate } = home;
+        Object.assign(st, { mode, rate });
+        setLoop(a, b2);
         start();
       }
       if (d.p === "exit") {
@@ -2516,10 +2531,12 @@ body.playing { overflow: hidden; background: var(--pet) }
       }
       if (d.p === "spot") {
         const i = +d.bar, bars = [...song2.bars, song2.end];
+        home ||= { a: st.a, b: st.b, mode: st.mode, rate: st.rate };
         st.mode = "warten";
         st.rate = Math.min(st.rate, 0.75);
         setLoop(bars[Math.max(0, i - 1)], bars[Math.min(bars.length - 1, i + 2)]);
         start();
+        if (home) toast(`Jetzt nur ${span(st)}.`);
       }
     };
     const KEYS2 = "awsedftgyhujkolpö";
@@ -3379,7 +3396,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Letzte 7 Tage</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i class="${m < GOAL ? "low" : ""}" style="height:${m ? Math.max(6, m / max * 96) : 0}px"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag, blass unter ${GOAL}. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 27.12.2026, 09:50 (5aec993)</footer>`;
+  <footer class="wrap ver">Version 27.12.2026, 09:59 (d74048e)</footer>`;
   }
   function pfad() {
     if (V2.arg === "quellen") return sources();
