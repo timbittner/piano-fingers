@@ -146,7 +146,7 @@ async function today() {
   await p.goto(url + '#pfad'); const all = await p.locator('.keys button').evaluateAll(a => a.map(x => x.dataset.l)); await p.goto(url + '#heute')
   const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
   const it = n => ({ n: 0, best: 1, last: ago(n + 1), due: ago(n) }), mins = [0, 18, 15, 14, 21, 29, 5]
-  // Späte Lektionen und Stücke sind hier am längsten fällig, die frühen stehen trotzdem oben
+  // Späte Lektionen sind hier am längsten fällig, die frühen stehen trotzdem oben
   const ls = all.slice(0, 7), items = Object.fromEntries([['s:ode:1:R', it(3)], ['s:ode:0:R', it(9)], ...ls.map((l, i) => [`d:${l}:0`, it(i)]).reverse()])
   await seed(p, { items, days: Object.fromEntries(mins.map((m, i) => [ago(6 - i), m * 60])) })
   const bars = await p.locator('.week div').evaluateAll(a => a.map(d => { const [e, i] = d.children, r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(), b = i.getBoundingClientRect(); return { h: b.height, low: i.className === 'low', off: e.textContent ? Math.abs(t.x + t.width / 2 - b.x - b.width / 2) : 0, bg: getComputedStyle(i).backgroundColor } }))
@@ -154,12 +154,14 @@ async function today() {
   ok(bars.every(b => b.off < 1), 'Minuten stehen mittig über dem Balken')
   ok(mins.every((m, i) => bars[i].low === m < 15) && bars[3].bg !== bars[2].bg, 'Tage unter dem Tagesziel sind blass')
   const plan = p.locator('.plan li').first(), rows = () => plan.locator('.row').evaluateAll(a => a.map(x => x.dataset.l || x.dataset.id + x.dataset.i))
-  ok((await rows()).join() === ls.slice(0, 5).join(), 'Auffrischen: früheste Übungen zuerst', (await rows()).join(' '))
+  ok((await rows()).join() === [ls[0], ls[1], ls[2], ls[6], 'ode0'].join(), 'Auffrischen: drei leichte Übungen, die schwerste, ein Stück', (await rows()).join(' '))
   ok(await plan.locator('.cnt').textContent() === '5 von 9 fällig', 'Auffrischen nennt die Gesamtzahl', await plan.locator('.cnt').textContent()); await p.pic('auffrischen')
   await plan.locator('.row').first().click(); await p.click('#pl-play'); await robot(p); await p.click('.result >> text=Fertig')
-  ok((await rows()).join() === ls.slice(1, 6).join() && await plan.locator('.cnt').textContent() === '5 von 8 fällig', 'Geschafftes macht Platz für die nächste Übung', (await rows()).join(' '))
+  ok((await rows()).join() === [ls[1], ls[2], ls[3], ls[6], 'ode0'].join() && await plan.locator('.cnt').textContent() === '5 von 8 fällig', 'Geschafftes macht Platz für die nächste Übung', (await rows()).join(' '))
   await seed(p, { items: Object.fromEntries(Object.entries(items).filter(([k]) => k[0] === 's' || k === `d:${ls[6]}:0`)) })
-  ok((await rows()).join() === [ls[6], 'ode0', 'ode1'].join() && await plan.locator('.cnt').textContent() === '3 fällig', 'Stücke nach den Übungen, am längsten fällige zuerst', (await rows()).join(' '))
+  ok((await rows()).join() === [ls[6], 'ode0', 'ode1'].join() && await plan.locator('.cnt').textContent() === '3 fällig', 'Wenige Übungen: Stücke füllen auf, am längsten fällige zuerst', (await rows()).join(' '))
+  await seed(p, { items: Object.fromEntries(Object.entries(items).filter(([k]) => k[0] === 'd')) })
+  ok((await rows()).join() === [...ls.slice(0, 4), ls[6]].join(), 'Ohne Stück: vier leichte Übungen und die schwerste', (await rows()).join(' '))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
 // Finger im Spieler ändern, Ende im Warten-Modus, Knopffarben

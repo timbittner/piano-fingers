@@ -72,6 +72,11 @@ function dueList() {
   const at = k => { const [t, id, i] = k.split(':'); return t === 'd' ? LESSONS.findIndex(l => l.id === id) * 100 + +i : Infinity }, since = k => db().items[k].due
   return out.sort((a, b) => (at(a.k) === at(b.k) ? since(a.k).localeCompare(since(b.k)) : at(a.k) - at(b.k)))
 }
+/** Was davon dasteht: vorn die leichtesten Übungen, dann die schwerste, zuletzt ein Stück. Fehlt eine Sorte, füllt die andere auf. */
+function pickDue(d) {
+  const dr = d.filter(x => x.k[0] === 'd'), so = d.filter(x => x.k[0] === 's'), ns = Math.min(so.length, Math.max(1, SHOW - dr.length)), nd = SHOW - ns
+  return [...(dr.length > nd ? [...dr.slice(0, nd - 1), dr.at(-1)] : dr), ...so.slice(0, ns)]
+}
 const secName = (s, i) => `Takt ${barSpan(s, s.sections[i].from, s.sections[i].to, ' bis ')}`
 function currentSong() {
   const id = db().set.lastSong || 'ode', s = song(id)
@@ -82,7 +87,7 @@ function heute() {
   return `<section class="hero"><div><p class="kick">${l ? esc(l.unit.title) : 'Lernpfad geschafft'}</p><h1>${l ? esc(l.title) : 'Zeit für eigene Stücke'}</h1><p>${l ? esc(l.text[0]) : 'Öffne ein Stück aus MuseScore und geh den Fingersatz selbst durch.'}</p>
     <button class="go big" ${l ? `data-a="lesson" data-l="${l.id}"` : 'data-a="tab" data-t="stuecke"'}>${icon('play')}<span>${l ? 'Lektion öffnen' : 'Zu den Stücken'}</span></button></div>${l ? figure(l.fig, S().names) : ''}</section>
   <section class="wrap two"><div><h2>Heute üben</h2><p class="mut">Etwa ${GOAL} Minuten. Erst auffrischen, dann Neues, dann ein Stück.</p><ol class="plan">
-    <li><div><b>Auffrischen</b>${d.length ? `<small class="cnt">${d.length > SHOW ? `${SHOW} von ${d.length}` : d.length} fällig</small>` : '<p class="mut">Heute ist nichts fällig. Geübtes kommt nach 1, 3, 7, 16 und 35 Tagen wieder.</p>'}</div>${d.slice(0, SHOW).map(x => `<button class="row" ${x.a}><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span>${icon('play')}</button>`).join('')}</li>
+    <li><div><b>Auffrischen</b>${d.length ? `<small class="cnt">${d.length > SHOW ? `${SHOW} von ${d.length}` : d.length} fällig</small>` : '<p class="mut">Heute ist nichts fällig. Geübtes kommt nach 1, 3, 7, 16 und 35 Tagen wieder.</p>'}</div>${pickDue(d).map(x => `<button class="row" ${x.a}><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span>${icon('play')}</button>`).join('')}</li>
     ${l ? `<li><div><b>Neue Lektion</b></div><button class="row" data-a="lesson" data-l="${l.id}"><span><b>${esc(l.title)}</b><small>${l.d?.length || 0} Übungen${l.z ? `, ${l.z.length} ${l.z.length > 1 ? 'Fragen' : 'Frage'}` : ''}</small></span>${icon('play')}</button></li>` : ''}
     <li><div><b>Stück</b></div><button class="row" ${c.n ? `data-a="cell" data-id="${esc(c.id)}" data-i="${c.n[0]}" data-k="${c.n[1]}"` : `data-a="song" data-id="${esc(c.id)}"`}><span><b>${esc(c.s.title)}</b><small>${c.n ? `${secName(c.s, c.n[0])}, ${stepsOf(c.s).find(x => x[0] === c.n[1])[1]}` : 'Ganz durchspielen'}</small></span>${icon('play')}</button></li>
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon('play')}</button></li></ol></div>
