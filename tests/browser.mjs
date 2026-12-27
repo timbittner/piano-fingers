@@ -162,6 +162,12 @@ async function today() {
   ok((await rows()).join() === [ls[6], 'ode0', 'ode1'].join() && await plan.locator('.cnt').textContent() === '3 fällig', 'Wenige Übungen: Stücke füllen auf, am längsten fällige zuerst', (await rows()).join(' '))
   await seed(p, { items: Object.fromEntries(Object.entries(items).filter(([k]) => k[0] === 'd')) })
   ok((await rows()).join() === [...ls.slice(0, 4), ls[6]].join(), 'Ohne Stück: vier leichte Übungen und die schwerste', (await rows()).join(' '))
+  // Vorübungen fallen weg, sobald die große Übung derselben Hand eine Auffrischung überstanden hat, und kommen zurück, wenn sie misslingt
+  const small = { 'd:ur:0': it(0), 'd:ur:3': it(0), 'd:ul:0': it(0) }, big = n => ({ ...it(0), n })
+  await seed(p, { items: { ...small, 'd:a2:0': big(0) } }); ok((await rows()).join() === 'ur,ur,ul,a2', 'Große Übung gerade erst geschafft: Vorübungen kommen noch', (await rows()).join(' '))
+  await seed(p, { items: { ...small, 'd:a2:0': big(1) } }); ok((await rows()).join() === 'ul,a2', 'Große Übung sitzt: Vorübungen dieser Hand fallen weg', (await rows()).join(' '))
+  await plan.locator('.row').last().click(); await p.click('#pl-play'); await robot(p, 2); await p.click('.result >> text=Fertig')
+  ok(await p.evaluate(() => JSON.parse(localStorage['klavier.v1']).items['d:a2:0'].n) === 0 && (await rows()).join() === 'ur,ur,ul', 'Große Übung misslingt: Vorübungen kommen zurück', (await rows()).join(' '))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
 // „Stelle üben“ spielt nur ein paar Takte. Danach geht es zurück zum Ganzen, auch ohne Taktleiste.

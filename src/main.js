@@ -59,11 +59,13 @@ function render() {
 
 // ---- Heute ----
 const SHOW = 5 // so viele stehen auf einmal da, Geschafftes macht Platz für das nächste
+/** Vorübungen gehen in einer großen Übung auf. Hat die eine Auffrischung überstanden, fallen sie weg. Misslingt sie später, steht n wieder auf 0, und sie kommen zurück. */
+const absorbed = l => !!l.into && (db().items['d:' + l.into]?.n ?? -1) >= 1
 function dueList() {
   const out = [], songs = {}
   for (const k of due()) {
     const [t, id, i, st] = k.split(':')
-    if (t === 'd') { const l = LESSONS.find(q => q.id === id); if (l?.d?.[i]) out.push({ k, n: l.d[i].t, s: l.title, a: `data-a="drill" data-l="${id}" data-i="${i}" data-m="tempo"` }) }
+    if (t === 'd') { const l = LESSONS.find(q => q.id === id); if (l?.d?.[i] && !absorbed(l)) out.push({ k, n: l.d[i].t, s: l.title, a: `data-a="drill" data-l="${id}" data-i="${i}" data-m="tempo"` }) }
     // je Abschnitt nur der weiteste Schritt
     if (t === 's') { const key = id + i, o = STEPS.findIndex(x => x[0] === st); if (!songs[key] || songs[key].o < o) songs[key] = { o, k, id, i, st } }
   }

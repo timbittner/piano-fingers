@@ -294,6 +294,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         id: "ur",
         title: "Von Griff zu Griff: rechts",
         fig: { hand: "R", keys: "g4 - c5 - e5" },
+        into: "a2:0",
         steps: { hand: "R", grips: ["c4/1 e4/3 g4/5", "e4/1 g4/2 c5/5", "g4/1 c5/3 e5/5"] },
         text: ["C-E-G, E-G-C und G-C-E sind derselbe Akkord, nur liegt jedes Mal ein anderer Ton unten. Von einem Griff zum nächsten bleiben zwei Tasten gleich, aber andere Finger drücken sie.", "Aufwärts übernimmt der Daumen die Taste der Mitte und die Mitte die Taste des kleinen Fingers. Nur der kleine Finger sucht eine neue Taste. Abwärts läuft es rückwärts, dann sucht der Daumen.", "In der Mitte wechseln sich 3 und 2 ab. Bei E-G-C liegt die große Lücke rechts, zwischen G und C. Darum nimmst du die 2, und 2 und 5 spannen darüber. Bei G-C-E liegt sie links, darum nimmst du die 3."],
         tip: "Nutze die Pausen: Hand heben, alle drei Finger auf ihre Tasten legen, erst dann drücken.",
@@ -309,6 +310,7 @@ body.playing { overflow: hidden; background: var(--pet) }
         id: "ul",
         title: "Von Griff zu Griff: links",
         fig: { hand: "L", keys: "e4 c4 - - g3" },
+        into: "a2:1",
         steps: { hand: "L", grips: ["c3/5 e3/3 g3/1", "e3/5 g3/3 c4/1", "g3/5 c4/2 e4/1"] },
         text: ["Links gilt dasselbe gespiegelt. Aufwärts übernimmt der kleine Finger die Taste der Mitte und die Mitte die Taste des Daumens. Der Daumen sucht die neue Taste.", "Abwärts läuft es rückwärts: Dann sucht der kleine Finger.", "Die Mitte bleibt beim ersten Wechsel die 3. Erst bei G-C-E liegt die große Lücke neben dem kleinen Finger, zwischen G und C. Darum nimmst du dort die 2, und 5 und 2 spannen darüber."],
         tip: "Schau aufwärts zuerst auf die Taste der Mitte. Genau dort landet der kleine Finger.",
@@ -3400,13 +3402,14 @@ body.playing { overflow: hidden; background: var(--pet) }
     <button class="midi ${midi.state}" data-a="midi"><i></i>${esc(chip)}</button><button class="ib" data-a="settings" aria-label="Einstellungen">${icon("gear")}</button></header><main>${({ heute, pfad, stuecke, fingersatz }[V2.tab] || heute)()}</main>`;
   }
   var SHOW = 5;
+  var absorbed = (l) => !!l.into && (db().items["d:" + l.into]?.n ?? -1) >= 1;
   function dueList() {
     const out = [], songs = {};
     for (const k of due()) {
       const [t, id, i, st] = k.split(":");
       if (t === "d") {
         const l = LESSONS.find((q) => q.id === id);
-        if (l?.d?.[i]) out.push({ k, n: l.d[i].t, s: l.title, a: `data-a="drill" data-l="${id}" data-i="${i}" data-m="tempo"` });
+        if (l?.d?.[i] && !absorbed(l)) out.push({ k, n: l.d[i].t, s: l.title, a: `data-a="drill" data-l="${id}" data-i="${i}" data-m="tempo"` });
       }
       if (t === "s") {
         const key = id + i, o = STEPS3.findIndex((x) => x[0] === st);
@@ -3447,7 +3450,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Letzte 7 Tage</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i class="${m < GOAL ? "low" : ""}" style="height:${m ? Math.max(6, m / max * 96) : 0}px"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag, blass unter ${GOAL}. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 27.12.2026, 10:27 (a17a5e0)</footer>`;
+  <footer class="wrap ver">Version 27.12.2026, 10:39 (e1305fb)</footer>`;
   }
   function pfad() {
     if (V2.arg === "quellen") return sources();
