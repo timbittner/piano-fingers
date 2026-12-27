@@ -51,10 +51,14 @@ function goal() {
   return `<div class="goal${ok ? ' ok' : ''}" role="img" aria-label="Heute ${m} von ${GOAL} Minuten gespielt${ok ? ', Ziel erreicht' : ''}"><span>${ok ? icon('check') : ''}<b>${m}</b> / ${GOAL} min</span><i><i style="width:${Math.min(100, m / GOAL * 100)}%"></i></i></div>`
 }
 
+/** Klavier-Knopf in der Kopfzeile */
+function chip() {
+  const t = { bereit: midi.names[0], leer: 'Klavier anschließen', fehlt: 'Kein MIDI im Browser', verweigert: 'MIDI nicht erlaubt', rahmen: 'Vorschau ohne MIDI', fragt: 'Verbinde …', aus: 'Klavier verbinden' }[midi.state]
+  return `<button class="midi ${midi.state}" data-a="midi"><i></i>${esc(t)}</button>`
+}
 function render() {
-  const chip = { bereit: midi.names[0], leer: 'Klavier anschließen', fehlt: 'Kein MIDI im Browser', verweigert: 'MIDI nicht erlaubt', rahmen: 'Vorschau ohne MIDI', fragt: 'Verbinde …', aus: 'Klavier verbinden' }[midi.state]
   app.innerHTML = `<header class="top"><nav aria-label="Bereiche">${[['heute', 'Heute'], ['pfad', 'Lernpfad'], ['stuecke', 'Stücke'], ['fingersatz', 'Fingersatz']].map(([k, n]) => `<a href="#${k}" ${V.tab === k ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</nav>${goal()}
-    <button class="midi ${midi.state}" data-a="midi"><i></i>${esc(chip)}</button><button class="ib" data-a="settings" aria-label="Einstellungen">${icon('gear')}</button></header><main>${({ heute, pfad, stuecke, fingersatz }[V.tab] || heute)()}</main>`
+    ${chip()}<button class="ib" data-a="settings" aria-label="Einstellungen">${icon('gear')}</button></header><main>${({ heute, pfad, stuecke, fingersatz }[V.tab] || heute)()}</main>`
 }
 
 // ---- Heute ----
@@ -152,9 +156,9 @@ function songPage(id) {
   ${s.builtin ? '' : `<p class="foot"><button class="tb${V.del === id ? ' del' : ''}" data-a="del" data-id="${esc(id)}">${V.del === id ? 'Wirklich löschen?' : 'Stück löschen'}</button></p>`}</section>`
 }
 function importForm() {
-  const r = pending
+  const r = pending, key = p => noteName(p, S().names) + (Math.floor(p / 12) - 1)
   document.getElementById('imp').innerHTML = `<form class="imp" id="impf"><label>Titel<input id="imp-title" value="${esc(r.title)}" maxlength="80"></label><label>Tempo in Schlägen pro Minute<input id="imp-bpm" type="number" min="20" max="300" value="${r.bpm}"></label>
-  <fieldset><legend>Welche Spur spielt welche Hand?</legend>${r.tracks.map((t, i) => `<div class="tr"><span><b>${esc(t.name || `Spur ${i + 1}`)}</b><small>${t.notes.length} Noten</small></span><select id="imp-t${i}" data-t="${i}" aria-label="Hand für ${esc(t.name || `Spur ${i + 1}`)}">${[['R', 'Rechte Hand'], ['L', 'Linke Hand'], ['auto', 'Automatisch teilen'], ['aus', 'Weglassen']].map(([k, n]) => `<option value="${k}" ${t.hand === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`).join('')}</fieldset>
+  <fieldset><legend>Welche Spur spielt welche Hand?</legend>${r.tracks.map((t, i) => `<div class="tr"><span><b>${esc(t.name || `Spur ${i + 1}`)}</b><small>${t.notes.length} Noten, ${key(Math.min(...t.notes.map(n => n.p)))} bis ${key(Math.max(...t.notes.map(n => n.p)))}</small>${t.symbols ? '<small>Sieht nach Akkordsymbolen aus, die MuseScore mitspielt. So greift das keine Hand.</small>' : ''}</span><select id="imp-t${i}" data-t="${i}" aria-label="Hand für ${esc(t.name || `Spur ${i + 1}`)}">${[['R', 'Rechte Hand'], ['L', 'Linke Hand'], ['auto', 'Automatisch teilen'], ['aus', 'Weglassen']].map(([k, n]) => `<option value="${k}" ${t.hand === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`).join('')}</fieldset>
   <div class="acts"><button class="go" type="submit">Fingersatz berechnen und speichern</button><button class="tb" type="button" data-a="impx">Abbrechen</button></div><p class="warn" id="imp-err" hidden></p></form>`
 }
 async function takeFile(f) {
@@ -357,8 +361,9 @@ addEventListener('dragleave', e => { if (!e.relatedTarget) document.getElementBy
 addEventListener('drop', e => { if (V.tab !== 'stuecke') return; e.preventDefault(); document.getElementById('drop')?.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f && document.getElementById('imp')) takeFile(f) })
 addEventListener('hashchange', route)
 midi.change = () => {
-  if (player) player.ui()
-  else if (!document.getElementById('impf')) keep()
+  // Nur den Knopf tauschen, nicht die Seite: Ist gerade der Dateidialog offen, verlöre er sonst sein Feld und die Datei käme nie an.
+  document.querySelector('.midi').outerHTML = chip()
+  player?.ui()
   if (document.getElementById('dlg').open) settings()
 }
 route()

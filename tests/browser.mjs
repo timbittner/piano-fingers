@@ -10,7 +10,8 @@ const ok = (c, m, x = '') => { if (!c) bad++; console.log(c ? 'ok    ' : 'FEHLER
 const mock = () => {
   const inp = { name: 'Testklavier', id: 'i', state: 'connected', onmidimessage: null }, outp = { name: 'Testklavier', id: 'o', state: 'connected', log: [], send(d) { this.log.push([...d]) } }
   window.__in = inp; window.__out = outp
-  navigator.requestMIDIAccess = async () => ({ inputs: new Map([['i', inp]]), outputs: new Map([['o', outp]]), onstatechange: null })
+  const acc = window.__acc = { inputs: new Map([['i', inp]]), outputs: new Map([['o', outp]]), onstatechange: null }
+  navigator.requestMIDIAccess = async () => acc
   window.key = (p, on = true) => inp.onmidimessage({ data: [on ? 0x90 : 0x80, p, on ? 80 : 0] })
 }
 async function page(o = {}, midi = true) {
@@ -111,6 +112,18 @@ async function files() {
   ok(/2 Takte, 90/.test(await p.textContent('main')), 'MusicXML gelesen, Wiederholung ausgeschrieben')
   await p.click('text=Fingersatz ändern'); ok(await p.textContent('.nt >> nth=3 >> text') === '1', 'Gedruckter Fingersatz bleibt erhalten')
   await p.goto(url + '#stuecke'); await put('ein.mid', mid([...head, ...mel([48, 72, 50, 74, 52, 76, 53, 77], 0), ...eot])); await p.waitForSelector('#impf'); ok(await p.inputValue('#imp-t0') === 'auto', 'Eine Spur: automatische Teilung')
+  // Drei Stimmen, zwei davon in einer Spur: Melodie, mitgespielte Akkordsymbole, Bass. So kam „Henceforth“ aus MuseScore.
+  const chord = ps => [...ps.map(k => [0, 0x91, k, 80]), ...ps.map((k, i) => [...vlq(i ? 0 : 1919), 0x91, k, 0]), [1, 0xb1, 7, 100]]
+  const lead = [...head, ...[[44, 63, 68, 71], [40, 64, 68, 71]].flatMap(chord), ...mel([78, 75, 80, 78, 78, 71, 71, 73], 0), ...eot], bass = [...mel([44, 44, 44, 44, 40, 40], 0), ...eot]
+  await put('symbole.mid', mid(lead, bass)); await p.waitForFunction(() => document.querySelectorAll('#impf select').length === 3)
+  const got = await p.locator('#impf .tr').evaluateAll(t => t.map(x => [x.querySelector('select').value, /Akkordsymbol/.test(x.textContent), x.querySelector('small').textContent].join(' ')))
+  ok(got.join('; ') === 'aus true 8 Noten, E2 bis H4; R false 8 Noten, H4 bis As5; L false 6 Noten, E2 bis As2', 'Akkordsymbole bleiben weg, der Bass kommt in die linke Hand', got.join('; ')); await p.pic('import-symbole')
+  // Meldet sich das Klavier, während der Dateidialog offen ist, darf die Datei nicht verloren gehen
+  await p.goto(url + '#heute'); await p.goto(url + '#stuecke')
+  const [dlg] = await Promise.all([p.waitForEvent('filechooser'), p.click('#drop')])
+  await p.evaluate(() => { window.__in.state = 'disconnected'; window.__acc.onstatechange() }); ok(await p.textContent('.midi') === 'Klavier anschließen', 'Ausgestecktes Klavier steht in der Kopfzeile')
+  await p.evaluate(() => { window.__in.state = 'connected'; window.__acc.onstatechange() }); ok(await p.locator('.midi.bereit').count() === 1, 'Wieder eingesteckt auch')
+  await dlg.setFiles({ name: 'spaet.mid', mimeType: 'audio/midi', buffer: mid([...head, ...mel([60, 62, 64], 0), ...eot]) }); await p.waitForSelector('#impf', { timeout: 3000 }).catch(() => {}); ok(await p.locator('#impf').count() === 1, 'Datei kommt an, auch wenn sich das Klavier bei offenem Dateidialog meldet')
   await put('quatsch.mid', Buffer.from('hallo')); await p.waitForSelector('#imp .warn'); ok(true, 'Falsche Datei gibt eine Meldung', await p.textContent('#imp'))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }

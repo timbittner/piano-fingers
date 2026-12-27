@@ -218,6 +218,13 @@ export function parseXml(text) {
   return { title, by: doc.querySelector('creator[type="composer"]')?.textContent || '', tracks: tracks.map((x, i) => ({ name: x.name, notes: notes[i] })), bars, meter, bpm: Math.round(bpm0), beat: 60 / bpm0, end: t, pick: barLen[0] < meter - 0.01 ? 1 : 0 }
 }
 
+/** Spielt MuseScore Akkordsymbole mit, landen sie als eigene Stimme in der MIDI-Datei: der Grundton tief im Bass, der Rest über eine Oktave höher. */
+function isSymbols(notes) {
+  const at = new Map()
+  for (const n of notes) at.set(n.s, [...(at.get(n.s) || []), n])
+  return [...at.values()].every(c => { const [a, b] = c.map(n => n.p).sort((x, y) => x - y); return c.length > 2 && b - a > 12 && c.every(n => n.e === c[0].e) })
+}
+
 export async function readFile(file) {
   const buf = await file.arrayBuffer(), n = file.name.toLowerCase(), h = new Uint8Array(buf, 0, Math.min(4, buf.byteLength))
   if (!h.length) throw new Error('Die Datei ist leer.')
@@ -226,9 +233,11 @@ export async function readFile(file) {
   raw.title ||= file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ')
   // Vorschlag für die Hände
   const mean = t => t.notes.reduce((a, n) => a + n.p, 0) / t.notes.length
-  if (raw.tracks.length === 1) raw.tracks[0].hand = 'auto'
+  if (raw.tracks.length > 1) for (const t of raw.tracks) t.symbols = isSymbols(t.notes)
+  const real = raw.tracks.filter(t => !t.symbols), from = real.length ? real : raw.tracks
+  if (from.length === 1) raw.tracks.forEach(t => { t.hand = t === from[0] ? 'auto' : 'aus' })
   else {
-    const o = [...raw.tracks].sort((a, b) => b.notes.length - a.notes.length).slice(0, 2).sort((a, b) => mean(b) - mean(a))
+    const o = [...from].sort((a, b) => b.notes.length - a.notes.length).slice(0, 2).sort((a, b) => mean(b) - mean(a))
     raw.tracks.forEach(t => { t.hand = t === o[0] ? 'R' : t === o[1] ? 'L' : 'aus' })
   }
   return raw
