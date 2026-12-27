@@ -57,8 +57,7 @@ main { padding-bottom: 64px }
 .row:hover { border-color: var(--act) } .row .ic { color: var(--act) } .row span { flex: 1 }
 .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px }
 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 150px; margin: 16px 0 10px }
-.week div { display: grid; grid-template-rows: 1fr auto; align-items: end; justify-items: center; position: relative; height: 100% }
-.week div { display: flex; flex-direction: column; justify-content: flex-end } .week i { width: 100%; background: var(--act); border-radius: 6px 6px 2px 2px; max-height: 96px } .week span { font-size: 14px; color: var(--mut); border-top: 2px solid var(--line); width: 100%; text-align: center; padding-top: 4px } .week em { font-style: normal; font-weight: 700; font-size: 14px }
+.week div { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center } .week i { flex: none; background: var(--act); border-radius: 6px 6px 2px 2px } .week .low { background: color-mix(in srgb, var(--act) 45%, var(--bg)) } .week span { font-size: 14px; color: var(--mut); border-top: 2px solid var(--line); padding-top: 4px } .week em { font-style: normal; font-weight: 700; font-size: 14px }
 
 .unit { background: var(--pet2); margin-top: 20px } .unit:nth-of-type(even) { background: transparent }
 .unit .wrap { padding-block: 8px 28px } .unit h2 { margin-top: 20px } .unit p { color: var(--mut) }
