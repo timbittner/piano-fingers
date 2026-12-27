@@ -61,6 +61,7 @@ main { padding-bottom: 64px }
 .tip circle { stroke-width: 2.5 } .tip text { font-size: 17px; font-weight: 700; text-anchor: middle; fill: #12292d }
 .tip.R circle { fill: #a3d4f7; stroke: #2b77ad } .tip.L circle { fill: #ffc27a; stroke: #b36a18 } .tip.ghost circle { fill: #fff; fill-opacity: .82; stroke-dasharray: 5 4 }
 .arc { fill: none; stroke: var(--felt); stroke-width: 4; stroke-linecap: round } .arh { fill: var(--felt) }
+.ladder .hold { stroke: var(--line); stroke-width: 12; stroke-linecap: round } .tip.new circle { fill: #fff06a; stroke: #a87d00 }
 
 .plan { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 22px }
 .plan > li { display: grid; gap: 8px } .plan p { margin: 2px 0 0 }
@@ -290,10 +291,40 @@ body.playing { overflow: hidden; background: var(--pet) }
         d: [{ t: "Gebrochen, dann als Griff", r: "c4/1 e4/3 g4/5 e4/3 | [c4/1 e4/3 g4/5]:4 | f4/1 a4/3 c5/5 a4/3 | [f4/1 a4/3 c5/5]:4", bpm: 80 }, { t: "Links", l: "c3/5 e3/3 g3/1 e3/3 | [c3/5 e3/3 g3/1]:4 | g2/5 b2/3 d3/1 b2/3 | [g2/5 b2/3 d3/1]:4", bpm: 80 }]
       },
       {
+        id: "ur",
+        title: "Von Griff zu Griff: rechts",
+        fig: { hand: "R", keys: "g4 - c5 - e5" },
+        steps: { hand: "R", grips: ["c4/1 e4/3 g4/5", "e4/1 g4/2 c5/5", "g4/1 c5/3 e5/5"] },
+        text: ["C-E-G, E-G-C und G-C-E sind derselbe Akkord, nur liegt jedes Mal ein anderer Ton unten. Von einem Griff zum nächsten bleiben zwei Tasten gleich, aber andere Finger drücken sie.", "Aufwärts übernimmt der Daumen die Taste der Mitte und die Mitte die Taste des kleinen Fingers. Nur der kleine Finger sucht eine neue Taste. Abwärts läuft es rückwärts, dann sucht der Daumen.", "In der Mitte wechseln sich 3 und 2 ab. Bei E-G-C liegt die große Lücke rechts, zwischen G und C. Darum nimmst du die 2, und 2 und 5 spannen darüber. Bei G-C-E liegt sie links, darum nimmst du die 3."],
+        tip: "Nutze die Pausen: Hand heben, alle drei Finger auf ihre Tasten legen, erst dann drücken.",
+        d: [
+          { t: "Nur der Daumen geht vor", r: "[c4/1 e4/3 g4/5]:2 - e4/1 | [c4/1 e4/3 g4/5]:2 - e4/1 | [e4/1 g4/2 c5/5]:2 - g4/1 | [e4/1 g4/2 c5/5]:2 - g4/1 | [g4/1 c5/3 e5/5]:4", bpm: 60 },
+          { t: "Erster Wechsel: aus 3 wird 2", r: "c4/1 e4/3 g4/5 - | e4/1 g4/2 c5/5 - | [c4/1 e4/3 g4/5]:2 -:2 | [e4/1 g4/2 c5/5]:2 -:2 | [c4/1 e4/3 g4/5]:2 -:2 | [e4/1 g4/2 c5/5]:4", bpm: 60 },
+          { t: "Zweiter Wechsel: aus 2 wird 3", r: "e4/1 g4/2 c5/5 - | g4/1 c5/3 e5/5 - | [e4/1 g4/2 c5/5]:2 -:2 | [g4/1 c5/3 e5/5]:2 -:2 | [e4/1 g4/2 c5/5]:2 -:2 | [g4/1 c5/3 e5/5]:4", bpm: 60 },
+          { t: "Außen greifen, Mitte dazu", r: "[c4/1 g4/5] e4/3 [c4/1 e4/3 g4/5] - | [e4/1 c5/5] g4/2 [e4/1 g4/2 c5/5] - | [g4/1 e5/5] c5/3 [g4/1 c5/3 e5/5] - | [e4/1 c5/5] g4/2 [e4/1 g4/2 c5/5] - | [c4/1 g4/5] e4/3 [c4/1 e4/3 g4/5]:2", bpm: 60 }
+        ],
+        z: [{ q: "Eben lag die 3 auf dem E, jetzt kommt E-G-C. Wer übernimmt das E?", hand: "R", seq: "e4/? g4/2 c5/5", a: 1, w: "Aufwärts übernimmt der Daumen immer die Taste, die eben die Mitte hatte." }, { q: "Weiter zu G-C-E. Welcher Finger nimmt das C in der Mitte?", hand: "R", seq: "g4/1 c5/? e5/5", a: 3, w: "Die große Lücke liegt jetzt links, zwischen G und C. Die 3 kommt vom Daumen weit genug weg und liegt nah an der 5." }]
+      },
+      {
+        id: "ul",
+        title: "Von Griff zu Griff: links",
+        fig: { hand: "L", keys: "e4 c4 - - g3" },
+        steps: { hand: "L", grips: ["c3/5 e3/3 g3/1", "e3/5 g3/3 c4/1", "g3/5 c4/2 e4/1"] },
+        text: ["Links gilt dasselbe gespiegelt. Aufwärts übernimmt der kleine Finger die Taste der Mitte und die Mitte die Taste des Daumens. Der Daumen sucht die neue Taste.", "Abwärts läuft es rückwärts: Dann sucht der kleine Finger.", "Die Mitte bleibt beim ersten Wechsel die 3. Erst bei G-C-E liegt die große Lücke neben dem kleinen Finger, zwischen G und C. Darum nimmst du dort die 2, und 5 und 2 spannen darüber."],
+        tip: "Schau aufwärts zuerst auf die Taste der Mitte. Genau dort landet der kleine Finger.",
+        d: [
+          { t: "Nur der kleine Finger geht vor", l: "[c3/5 e3/3 g3/1]:2 - e3/5 | [c3/5 e3/3 g3/1]:2 - e3/5 | [e3/5 g3/3 c4/1]:2 - g3/5 | [e3/5 g3/3 c4/1]:2 - g3/5 | [g3/5 c4/2 e4/1]:4", bpm: 60 },
+          { t: "Erster Wechsel: die 3 bleibt", l: "c3/5 e3/3 g3/1 - | e3/5 g3/3 c4/1 - | [c3/5 e3/3 g3/1]:2 -:2 | [e3/5 g3/3 c4/1]:2 -:2 | [c3/5 e3/3 g3/1]:2 -:2 | [e3/5 g3/3 c4/1]:4", bpm: 60 },
+          { t: "Zweiter Wechsel: aus 3 wird 2", l: "e3/5 g3/3 c4/1 - | g3/5 c4/2 e4/1 - | [e3/5 g3/3 c4/1]:2 -:2 | [g3/5 c4/2 e4/1]:2 -:2 | [e3/5 g3/3 c4/1]:2 -:2 | [g3/5 c4/2 e4/1]:4", bpm: 60 },
+          { t: "Außen greifen, Mitte dazu", l: "[c3/5 g3/1] e3/3 [c3/5 e3/3 g3/1] - | [e3/5 c4/1] g3/3 [e3/5 g3/3 c4/1] - | [g3/5 e4/1] c4/2 [g3/5 c4/2 e4/1] - | [e3/5 c4/1] g3/3 [e3/5 g3/3 c4/1] - | [c3/5 g3/1] e3/3 [c3/5 e3/3 g3/1]:2", bpm: 60 }
+        ],
+        z: [{ q: "Linke Hand, Griff G-C-E. Welcher Finger nimmt das C?", hand: "L", seq: "g3/5 c4/? e4/1", a: 2, w: "Die große Lücke liegt zwischen G und C. 5 und 2 spannen sie bequem, 5 und 3 müssten sich strecken." }]
+      },
+      {
         id: "a2",
         title: "Umkehrungen",
         fig: { hand: "R", keys: "e4 g4 - - c5" },
-        text: ["Dieselben drei Töne, anders gestapelt. Die Lücke von vier Tasten entscheidet über den Finger daneben.", "Rechts E-G-C: 1 2 5, denn zwischen G und C liegt die große Lücke. G-C-E: 1 3 5.", "Links ist es umgekehrt: E-G-C mit 5 3 1, G-C-E mit 5 2 1."],
+        text: ["Jetzt alle drei Griffe am Stück, ohne Pause zum Umgreifen. Liegt ein anderer Ton als der Grundton unten, heißt der Griff Umkehrung.", "Rechts: C-E-G mit 1 3 5, E-G-C mit 1 2 5, G-C-E mit 1 3 5.", "Links: C-E-G mit 5 3 1, E-G-C mit 5 3 1, G-C-E mit 5 2 1.", "Hakt ein Wechsel, übe ihn einzeln in „Von Griff zu Griff“."],
         d: [{ t: "Rechts durch die Umkehrungen", r: "[c4/1 e4/3 g4/5]:2 [e4/1 g4/2 c5/5]:2 | [g4/1 c5/3 e5/5]:4 | [e4/1 g4/2 c5/5]:2 [c4/1 e4/3 g4/5]:2", bpm: 66 }, { t: "Links durch die Umkehrungen", l: "[c3/5 e3/3 g3/1]:2 [e3/5 g3/3 c4/1]:2 | [g3/5 c4/2 e4/1]:4 | [e3/5 g3/3 c4/1]:2 [c3/5 e3/3 g3/1]:2", bpm: 66 }],
         z: [{ q: "Rechte Hand, Griff E-G-C. Welcher Finger nimmt das G?", hand: "R", seq: "e4/1 g4/? c5/5", a: 2, w: "Zwischen 2 und 5 passt die große Lücke gut. Mit 3 müssten 3 und 5 sie überbrücken, das zieht." }]
       },
@@ -1577,6 +1608,26 @@ body.playing { overflow: hidden; background: var(--pet) }
       else move = { a: A[1], fa: 1, b: B[1], fb: 1 };
     }
     return keyboardSvg({ lo: Math.min(...all) - 1, hi: Math.max(...all) + 1, groups, move, names, label: `${fig.hand === "R" ? "Rechte" : "Linke"} Hand: ${Object.entries(A).map(([f, p]) => `Finger ${f} auf ${noteName(p, names)}`).join(", ")}` });
+  }
+  function ladder({ hand, grips }, names) {
+    const G = grips.map((g) => g.split(" ").map((x) => {
+      const [k, f] = x.split("/");
+      return { p: parsePitch(k), f: +f };
+    })), all = G.flat().map((x) => x.p);
+    const lo = Math.min(...all), hi = Math.max(...all), a = wi(lo), n = wi(hi) - a + 1, w = 46, h = 92, row = 74, X = (p) => (wi(p) - a) * w, c = (p) => X(p) + w / 2, y = (i) => h + 40 + i * row;
+    let s = "", b = "", t = "";
+    for (let p = lo; p <= hi; p++) if (isBlack(p)) b += `<rect x="${X(p) + w - 13}" y="6" width="26" height="46" rx="4" class="kb"/>`;
+    else s += `<rect x="${X(p) + 0.75}" y="6" width="${w - 1.5}" height="${h - 6}" rx="5" class="kw"/><text x="${c(p)}" y="${h - 12}" class="kn">${noteName(p, names)}</text>`;
+    G.forEach((g, i) => {
+      t += `<path class="hold" d="M${c(g[0].p)} ${y(i)}H${c(g.at(-1).p)}"/>`;
+      for (const { p, f } of g) {
+        const old = G[i - 1]?.some((x) => x.p === p);
+        if (old) t += `<path class="arc" d="M${c(p)} ${y(i - 1) + 20}V${y(i) - 23}" marker-end="url(#ar)"/>`;
+        t += `<g class="tip ${hand}${i && !old ? " new" : ""}"><circle cx="${c(p)}" cy="${y(i)}" r="16"/><text x="${c(p)}" y="${y(i) + 6}">${f}</text></g>`;
+      }
+    });
+    const say = G.map((g) => g.map((x) => `${noteName(x.p, names)} mit ${x.f}`).join(", ")).join(". Dann ");
+    return `<svg class="kbd ladder" viewBox="0 0 ${n * w} ${y(G.length - 1) + 22}" role="img" aria-label="${hand === "R" ? "Rechte" : "Linke"} Hand: ${say}"><defs><marker id="ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs><rect width="${n * w}" height="${h}" class="kbg"/>${s}${b}<rect width="${n * w}" height="7" class="felt"/>${t}</svg>`;
   }
 
   // src/stream.js
@@ -3396,7 +3447,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Letzte 7 Tage</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i class="${m < GOAL ? "low" : ""}" style="height:${m ? Math.max(6, m / max * 96) : 0}px"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag, blass unter ${GOAL}. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 27.12.2026, 09:59 (d74048e)</footer>`;
+  <footer class="wrap ver">Version 27.12.2026, 10:27 (a17a5e0)</footer>`;
   }
   function pfad() {
     if (V2.arg === "quellen") return sources();
@@ -3420,7 +3471,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     V2.from = l.id;
     const n = LESSONS.findIndex((x) => x.id === l.id), nx = LESSONS[n + 1], ok = lessonDone(l), nd = (l.d || []).findIndex((_, i) => !passed(`d:${l.id}:${i}`));
     return `<section class="wrap les"><a class="up" href="#pfad">${icon("back")} ${esc(l.unit.title)}</a><h1>${esc(l.title)}</h1>
-  <div class="two"><div class="fig">${figure(l.fig, S().names)}${l.fig.to ? '<p class="mut">Ausgefüllt: jetzige Lage. Gestrichelt: die nächste.</p>' : ""}</div><div>${l.text.map((t) => `<p>${esc(t)}</p>`).join("")}${l.tip ? `<p class="tip">${esc(l.tip)}</p>` : ""}</div></div>
+  <div class="two"><div class="fig">${l.steps ? ladder(l.steps, S().names) + '<p class="mut">Von oben nach unten: ein Griff nach dem anderen. Der Pfeil zeigt, wer dieselbe Taste übernimmt. Gelb ist die neue Taste.</p>' : figure(l.fig, S().names)}${l.fig.to ? '<p class="mut">Ausgefüllt: jetzige Lage. Gestrichelt: die nächste.</p>' : ""}</div><div>${l.text.map((t) => `<p>${esc(t)}</p>`).join("")}${l.tip ? `<p class="tip">${esc(l.tip)}</p>` : ""}</div></div>
   ${(l.z || []).map((q, i) => quiz(l, q, i)).join("")}
   ${l.d ? `<h2>Übungen</h2><div class="drills">${l.d.map((d, i) => {
       const k = `d:${l.id}:${i}`, it = db().items[k];

@@ -41,3 +41,22 @@ export function figure(fig, names) {
   }
   return keyboardSvg({ lo: Math.min(...all) - 1, hi: Math.max(...all) + 1, groups, move, names, label: `${fig.hand === 'R' ? 'Rechte' : 'Linke'} Hand: ${Object.entries(A).map(([f, p]) => `Finger ${f} auf ${noteName(p, names)}`).join(', ')}` })
 }
+
+/** Griffe untereinander, jeder Finger unter seiner Taste: steps = {hand, grips:['c4/1 e4/3 g4/5', ...]}. Der Pfeil zeigt, welcher Finger die Taste übernimmt. */
+export function ladder({ hand, grips }, names) {
+  const G = grips.map(g => g.split(' ').map(x => { const [k, f] = x.split('/'); return { p: parsePitch(k), f: +f } })), all = G.flat().map(x => x.p)
+  const lo = Math.min(...all), hi = Math.max(...all), a = wi(lo), n = wi(hi) - a + 1, w = 46, h = 92, row = 74, X = p => (wi(p) - a) * w, c = p => X(p) + w / 2, y = i => h + 40 + i * row
+  let s = '', b = '', t = ''
+  for (let p = lo; p <= hi; p++) if (isBlack(p)) b += `<rect x="${X(p) + w - 13}" y="6" width="26" height="46" rx="4" class="kb"/>`
+  else s += `<rect x="${X(p) + 0.75}" y="6" width="${w - 1.5}" height="${h - 6}" rx="5" class="kw"/><text x="${c(p)}" y="${h - 12}" class="kn">${noteName(p, names)}</text>`
+  G.forEach((g, i) => {
+    t += `<path class="hold" d="M${c(g[0].p)} ${y(i)}H${c(g.at(-1).p)}"/>`
+    for (const { p, f } of g) {
+      const old = G[i - 1]?.some(x => x.p === p)
+      if (old) t += `<path class="arc" d="M${c(p)} ${y(i - 1) + 20}V${y(i) - 23}" marker-end="url(#ar)"/>`
+      t += `<g class="tip ${hand}${i && !old ? ' new' : ''}"><circle cx="${c(p)}" cy="${y(i)}" r="16"/><text x="${c(p)}" y="${y(i) + 6}">${f}</text></g>`
+    }
+  })
+  const say = G.map(g => g.map(x => `${noteName(x.p, names)} mit ${x.f}`).join(', ')).join('. Dann ')
+  return `<svg class="kbd ladder" viewBox="0 0 ${n * w} ${y(G.length - 1) + 22}" role="img" aria-label="${hand === 'R' ? 'Rechte' : 'Linke'} Hand: ${say}"><defs><marker id="ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="arh"/></marker></defs><rect width="${n * w}" height="${h}" class="kbg"/>${s}${b}<rect width="${n * w}" height="7" class="felt"/>${t}</svg>`
+}

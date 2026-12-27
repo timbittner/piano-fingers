@@ -567,11 +567,26 @@ async function tune() {
   ok(await on() === 'Warten, Links, Akkorde' && a.roles === 'L' && await p.textContent('#pl-rate') === '65 bpm' && !/warten|chord/.test(old), 'Beim nächsten Mal ist alles noch eingestellt, außerhalb des Lernstands', `${await on()}, ${await p.textContent('#pl-rate')}`)
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
+// Von Griff zu Griff: Das Bild zeigt, wer welche Taste übernimmt, und die Übungen lassen sich schaffen
+async function grips() {
+  const p = await page()
+  for (const [id, want, neu] of [['ur', '135125135', '55'], ['ul', '531531521', '11']]) {
+    await p.goto(url + '#lektion-' + id); await p.waitForSelector('.ladder'); await p.pic('griffe-' + id)
+    const f = async q => (await p.locator(q).allTextContents()).join('')
+    ok(await f('.ladder .tip text') === want && await f('.ladder .tip.new text') === neu && await p.locator('.ladder .arc').count() === 4, `${id}: Griffe untereinander mit Pfeilen`, await f('.ladder .tip text'))
+    ok(await p.locator('.dr').count() === 4, `${id}: vier Übungen`)
+  }
+  await p.goto(url + '#lektion-ur'); await p.click('.dr >> nth=0 >> text=Langsam'); await p.click('#pl-play'); await wait(p); await p.waitForSelector('.result'); ok(await p.textContent('.result .big') === '100 %', 'Wechsel im Warten gespielt')
+  await p.click('.result .go >> text=Jetzt im Tempo'); await robot(p); await p.waitForSelector('.result'); ok(await p.locator('text=Übung geschafft').count() === 1, 'Wechsel im Tempo geschafft', await p.textContent('.result .big'))
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
-const res = await Promise.allSettled(Object.values(all).map(f => limit(f, 80000)))
+// Höchstens zehn Abläufe zugleich: Laufen alle auf einmal, ruckelt der Browser, und Tests mit genauen Zeiten schlagen grundlos fehl
+const todo = [...Object.values(all).entries()], res = []
+await Promise.all(Array.from({ length: 10 }, async () => { while (todo.length) { const [i, f] = todo.shift(); [res[i]] = await Promise.allSettled([limit(f, 80000)]) } }))
 res.forEach((r, i) => { if (r.status === 'rejected') ok(false, Object.keys(all)[i], r.reason.message.split('\n').slice(0, 4).join(' ')) })
 await b.close()
 console.log(bad ? `${bad} Fehler` : 'Alles in Ordnung'); process.exit(bad ? 1 : 0)

@@ -50,6 +50,7 @@ main { padding-bottom: 64px }
 .tip circle { stroke-width: 2.5 } .tip text { font-size: 17px; font-weight: 700; text-anchor: middle; fill: #12292d }
 .tip.R circle { fill: #a3d4f7; stroke: #2b77ad } .tip.L circle { fill: #ffc27a; stroke: #b36a18 } .tip.ghost circle { fill: #fff; fill-opacity: .82; stroke-dasharray: 5 4 }
 .arc { fill: none; stroke: var(--felt); stroke-width: 4; stroke-linecap: round } .arh { fill: var(--felt) }
+.ladder .hold { stroke: var(--line); stroke-width: 12; stroke-linecap: round } .tip.new circle { fill: #fff06a; stroke: #a87d00 }
 
 .plan { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 22px }
 .plan > li { display: grid; gap: 8px } .plan p { margin: 2px 0 0 }

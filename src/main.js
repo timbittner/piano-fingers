@@ -6,7 +6,7 @@ import { alternatives, isBlack } from './fingering.js'
 import { db, save, persistent, backup, restore, record, passed, due, day, midi, connect, tone, last, saveLast } from './io.js'
 import { openPlayer, COL } from './player.js'
 import { createStream } from './stream.js'
-import { esc, icon, keyboardSvg, figure } from './ui.js'
+import { esc, icon, keyboardSvg, figure, ladder } from './ui.js'
 
 const app = document.getElementById('app'), stage = document.getElementById('play')
 const V = { tab: 'heute', arg: null, fs: { id: 'ode', hand: 'R', page: 0, note: null } }
@@ -116,7 +116,7 @@ function lesson(l) {
   V.from = l.id
   const n = LESSONS.findIndex(x => x.id === l.id), nx = LESSONS[n + 1], ok = lessonDone(l), nd = (l.d || []).findIndex((_, i) => !passed(`d:${l.id}:${i}`))
   return `<section class="wrap les"><a class="up" href="#pfad">${icon('back')} ${esc(l.unit.title)}</a><h1>${esc(l.title)}</h1>
-  <div class="two"><div class="fig">${figure(l.fig, S().names)}${l.fig.to ? '<p class="mut">Ausgefüllt: jetzige Lage. Gestrichelt: die nächste.</p>' : ''}</div><div>${l.text.map(t => `<p>${esc(t)}</p>`).join('')}${l.tip ? `<p class="tip">${esc(l.tip)}</p>` : ''}</div></div>
+  <div class="two"><div class="fig">${l.steps ? ladder(l.steps, S().names) + '<p class="mut">Von oben nach unten: ein Griff nach dem anderen. Der Pfeil zeigt, wer dieselbe Taste übernimmt. Gelb ist die neue Taste.</p>' : figure(l.fig, S().names)}${l.fig.to ? '<p class="mut">Ausgefüllt: jetzige Lage. Gestrichelt: die nächste.</p>' : ''}</div><div>${l.text.map(t => `<p>${esc(t)}</p>`).join('')}${l.tip ? `<p class="tip">${esc(l.tip)}</p>` : ''}</div></div>
   ${(l.z || []).map((q, i) => quiz(l, q, i)).join('')}
   ${l.d ? `<h2>Übungen</h2><div class="drills">${l.d.map((d, i) => { const k = `d:${l.id}:${i}`, it = db().items[k]; return `<div class="dr ${passed(k) ? 'ok' : ''}"><i class="st"${passed(k) ? ' role="img" aria-label="Geschafft"' : ''}>${passed(k) ? icon('check') : ''}</i><div><b>${esc(d.t)}</b><small>${d.r && d.l ? 'Beide Hände' : d.r ? 'Rechte Hand' : 'Linke Hand'}, ${d.bpm} Schläge${it?.best ? `, bestes Ergebnis ${Math.round(it.best * 100)} %` : ''}</small></div><button class="tb" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="hoeren">Vorspielen</button><button class="tb" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="warten">Langsam</button><button class="${i === nd ? 'go' : 'tb'}" data-a="drill" data-l="${l.id}" data-i="${i}" data-m="tempo">Im Tempo</button></div>` }).join('')}</div><p class="mut">Geschafft ist eine Übung ab 85 % im Tempo.</p>` : ''}
   ${l.song ? `<h2>Dazu passt</h2><button class="row" data-a="song" data-id="${l.song}"><span><b>${esc(rawOf(l.song).title)}</b><small>${esc(rawOf(l.song).by)}</small></span>${icon('play')}</button>` : ''}

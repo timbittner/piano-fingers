@@ -44,6 +44,10 @@ for (const l of LESSONS) {
   for (const q of l.z || []) for (const t of q.seq.split(' ')) parsePitch(t.split('/')[0])
   if (l.song && !SONGS.find(s => s.id === l.song)) fail('Stück fehlt ' + l.song)
 }
+// Umkehrungen: Derselbe Griff hat im Bild und in jeder Übung dieselben Finger
+{ const seen = {}
+  for (const id of ['ur', 'ul', 'a2']) { const l = LESSONS.find(x => x.id === id)
+    for (const [h, g] of [...(l.steps?.grips || []).map(g => [l.steps.hand, g]), ...l.d.flatMap(d => [['R', d.r], ['L', d.l]].flatMap(([h, t]) => [...(t || '').matchAll(/\[([^\]]+)\]/g)].map(m => [h, m[1]])))]) { const k = h + g.replace(/\/\d/g, ''); if ((seen[k] ||= g) !== g) fail(`${id}: ${g} statt ${seen[k]}`) } } }
 for (const d of SONGS) {
   const s = check(d.id, d)
   console.log('\n' + d.title, '| Abschnitte', s.sections.map(x => `${x.from + 1}-${x.to + 1}`).join(' '))
