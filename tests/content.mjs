@@ -48,6 +48,12 @@ for (const l of LESSONS) {
 { const seen = {}
   for (const id of ['ur', 'ul', 'a2']) { const l = LESSONS.find(x => x.id === id)
     for (const [h, g] of [...(l.steps?.grips || []).map(g => [l.steps.hand, g]), ...l.d.flatMap(d => [['R', d.r], ['L', d.l]].flatMap(([h, t]) => [...(t || '').matchAll(/\[([^\]]+)\]/g)].map(m => [h, m[1]])))]) { const k = h + g.replace(/\/\d/g, ''); if ((seen[k] ||= g) !== g) fail(`${id}: ${g} statt ${seen[k]}`) } } }
+// Vorübungen zu den Umkehrungen: Vor jedem neuen Griff ist Zeit zum Umgreifen, ein Schlag für einen einzelnen Finger, sonst zwei
+for (const l of LESSONS.filter(l => l.steps)) for (const d of l.d) {
+  const s = prepare(fromShort({ ...d, id: l.id })), at = [...new Set(s.notes.map(n => n.s))].map(x => s.notes.filter(n => n.s === x))
+  const grip = ns => l.steps.grips.findIndex(g => ns.every(n => g.split(' ').some(x => parsePitch(x.split('/')[0]) === n.p && +x.split('/')[1] === n.f)))
+  at.forEach((ns, i) => { const free = i ? (ns[0].s - Math.max(...at[i - 1].map(n => n.e))) / s.beat : 9; if (grip(ns) < 0) fail(`${l.id} ${d.t}: fremder Griff`); if (i && grip(ns) !== grip(at[i - 1]) && free < (ns.length > 1 ? 2 : 1) - 0.1) fail(`${l.id} ${d.t}: nur ${free.toFixed(1)} Schläge zum Umgreifen`) })
+}
 for (const d of SONGS) {
   const s = check(d.id, d)
   console.log('\n' + d.title, '| Abschnitte', s.sections.map(x => `${x.from + 1}-${x.to + 1}`).join(' '))
