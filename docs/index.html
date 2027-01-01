@@ -552,6 +552,8 @@ body.playing { overflow: hidden; background: var(--pet) }
     // * Untersatz direkt nach Finger 2 statt nach 3 oder 4
     pattern: 1.5,
     // * wiederholte Stelle weicht von ihrem Fingersatz ab
+    figure: 50,
+    // * Figur, die sich direkt wiederholt, wechselt mittendrin den Fingersatz
     school: 8
     // * Daumen steht in einem Tonleiterlauf anders als im Schulfingersatz
   };
@@ -657,7 +659,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     if (opt.model !== "tempo" && opt.school !== false) opt = { ...opt, thumbs: schoolThumbs(notes, hand) };
     const first = search(notes, hand, opt, null);
     if (opt.model === "tempo" || !W.pattern) return first;
-    const hint = patternHints(notes, first);
+    const hint = patternHints(notes, first, W);
     return hint.some(Boolean) ? search(notes, hand, opt, hint) : first;
   }
   var T = {
@@ -695,31 +697,47 @@ body.playing { overflow: hidden; background: var(--pet) }
     }
     return out;
   }
-  function patternHints(notes, f) {
-    const sl = slices(notes), N = 5, votes = /* @__PURE__ */ new Map();
-    const sig = (i) => {
-      let o = "";
-      for (let j = i; j < i + N; j++) o += sl[j].idx.map((k) => notes[k].p).join(".") + "|";
-      return o;
-    };
-    for (let i = 0; i + N <= sl.length; i++) {
-      const g = sig(i);
-      if (!votes.has(g)) votes.set(g, []);
-      votes.get(g).push(i);
-    }
-    const hint = notes.map(() => null);
-    for (const at of votes.values()) {
-      if (at.length < 2) continue;
-      for (let j = 0; j < N; j++) for (let k = 0; k < sl[at[0] + j].idx.length; k++) {
-        const c = {};
-        for (const i of at) {
-          const v = f[sl[i + j].idx[k]];
-          c[v] = (c[v] || 0) + 1;
+  function patternHints(notes, f, W) {
+    const sl = slices(notes), key = sl.map((o) => o.idx.map((k) => notes[k].p).join(".")), hint = notes.map(() => null), size = sl.map(() => 0);
+    const agree = (at, w) => sl[at[0]].idx.forEach((_, k) => {
+      const c = {};
+      for (const i of at) {
+        const v = f[sl[i].idx[k]];
+        c[v] = (c[v] || 0) + 1;
+      }
+      const best = +Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+      for (const i of at) hint[sl[i].idx[k]] = { f: best, w };
+    });
+    const group = (m, k, i) => m.set(k, [...m.get(k) || [], i]);
+    for (const n of [5, 4]) {
+      const same = /* @__PURE__ */ new Map();
+      for (let i = 0; i + n <= sl.length; i++) group(same, key.slice(i, i + n).join("|"), i);
+      for (const at of same.values()) {
+        if (at.length < 2 || n === 4 && at.some((i) => at.length < 1.5 * Math.max(...size.slice(i, i + n)))) continue;
+        for (let j = 0; j < n; j++) {
+          agree(at.map((i) => i + j), W.pattern);
+          if (n === 5) for (const i of at) size[i + j] = Math.max(size[i + j], at.length);
         }
-        const best = +Object.keys(c).sort((a, b) => c[b] - c[a])[0];
-        for (const i of at) hint[sl[i + j].idx[k]] = best;
       }
     }
+    const figures = /* @__PURE__ */ new Map();
+    if (W.figure) for (let i = 0; i < sl.length; ) {
+      let k = 2, len = 0;
+      for (; k <= 6; k++) {
+        len = k;
+        while (i + len < sl.length && key[i + len] === key[i + len - k]) len++;
+        if (len >= 3 * k && new Set(key.slice(i, i + k)).size > 1) break;
+      }
+      if (k > 6) {
+        i++;
+        continue;
+      }
+      len -= len % k;
+      const turn = (j) => [...key.slice(i + j, i + k), ...key.slice(i, i + j)].join("|");
+      for (let j = 0; j < len; j++) group(figures, turn(j % k), i + j);
+      i += len;
+    }
+    for (const at of figures.values()) agree(at, W.figure);
     return hint;
   }
   function search(notes, hand, opt, hint) {
@@ -744,7 +762,7 @@ body.playing { overflow: hidden; background: var(--pet) }
           }
           for (const n of cur) if (n.edge && n.edge !== n.f) cost += 30;
           if (hint) {
-            for (const n of cur) if (hint[n.i] && hint[n.i] !== n.f) cost += W.pattern;
+            for (const n of cur) if (hint[n.i] && hint[n.i].f !== n.f) cost += hint[n.i].w;
           }
           if (opt.thumbs) for (const n of cur) {
             const t = opt.thumbs[n.i];
@@ -3611,7 +3629,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Letzte 7 Tage</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i class="${m < GOAL ? "low" : ""}" style="height:${m ? Math.max(6, m / max * 96) : 0}px"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag, blass unter ${GOAL}. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 01.01.2027, 20:56 (4a5a98b)</footer>`;
+  <footer class="wrap ver">Version 01.01.2027, 21:05 (95138b5)</footer>`;
   }
   function pfad() {
     if (V2.arg === "quellen") return sources();

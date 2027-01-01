@@ -31,6 +31,7 @@ export const WEIGHTS = {
   natural: 0.44, // * je Einheit Abweichung von der entspannten Ablage (Finger auf Nachbartasten)
   pass2: 1.7, // * Untersatz direkt nach Finger 2 statt nach 3 oder 4
   pattern: 1.5, // * wiederholte Stelle weicht von ihrem Fingersatz ab
+  figure: 50, // * Figur, die sich direkt wiederholt, wechselt mittendrin den Fingersatz
   school: 8, // * Daumen steht in einem Tonleiterlauf anders als im Schulfingersatz
 }
 
@@ -134,7 +135,7 @@ export function fingerHand(notes, hand, opt = {}) {
   if (opt.model !== 'tempo' && opt.school !== false) opt = { ...opt, thumbs: schoolThumbs(notes, hand) }
   const first = search(notes, hand, opt, null)
   if (opt.model === 'tempo' || !W.pattern) return first
-  const hint = patternHints(notes, first)
+  const hint = patternHints(notes, first, W)
   return hint.some(Boolean) ? search(notes, hand, opt, hint) : first
 }
 
@@ -175,20 +176,40 @@ export function schoolThumbs(notes, hand) {
 }
 
 // Kehrt eine Stelle wieder, soll sie denselben Fingersatz bekommen: das Muster prägt sich ein.
-function patternHints(notes, f) {
-  const sl = slices(notes), N = 5, votes = new Map()
-  const sig = i => { let o = ''; for (let j = i; j < i + N; j++) o += sl[j].idx.map(k => notes[k].p).join('.') + '|'; return o }
-  for (let i = 0; i + N <= sl.length; i++) { const g = sig(i); if (!votes.has(g)) votes.set(g, []); votes.get(g).push(i) }
-  const hint = notes.map(() => null)
-  for (const at of votes.values()) {
-    if (at.length < 2) continue
-    for (let j = 0; j < N; j++) for (let k = 0; k < sl[at[0] + j].idx.length; k++) {
-      const c = {}
-      for (const i of at) { const v = f[sl[i + j].idx[k]]; c[v] = (c[v] || 0) + 1 }
-      const best = +Object.keys(c).sort((a, b) => c[b] - c[a])[0]
-      for (const i of at) hint[sl[i + j].idx[k]] = best
+// Ergebnis je Note: {f, w} = Finger und was ein anderer kostet.
+function patternHints(notes, f, W) {
+  const sl = slices(notes), key = sl.map(o => o.idx.map(k => notes[k].p).join('.')), hint = notes.map(() => null), size = sl.map(() => 0)
+  // at = Stellen, an denen dieselben Tasten dasselbe tun. Es gilt der Finger, den die meisten schon haben.
+  const agree = (at, w) => sl[at[0]].idx.forEach((_, k) => {
+    const c = {}
+    for (const i of at) { const v = f[sl[i].idx[k]]; c[v] = (c[v] || 0) + 1 }
+    const best = +Object.keys(c).sort((a, b) => c[b] - c[a])[0]
+    for (const i of at) hint[sl[i].idx[k]] = { f: best, w }
+  })
+  const group = (m, k, i) => m.set(k, [...(m.get(k) || []), i])
+  // Erst Stellen aus fünf Griffen. Ein kurzes Motiv aus vier überstimmt sie nur, wenn es deutlich häufiger vorkommt.
+  for (const n of [5, 4]) {
+    const same = new Map()
+    for (let i = 0; i + n <= sl.length; i++) group(same, key.slice(i, i + n).join('|'), i)
+    for (const at of same.values()) {
+      if (at.length < 2 || n === 4 && at.some(i => at.length < 1.5 * Math.max(...size.slice(i, i + n)))) continue
+      for (let j = 0; j < n; j++) { agree(at.map(i => i + j), W.pattern); if (n === 5) for (const i of at) size[i + j] = Math.max(size[i + j], at.length) }
     }
   }
+  // Eine Figur aus zwei bis sechs Griffen, mindestens dreimal direkt hintereinander, läuft bis zum Schluss gleich durch, und überall im Stück gleich.
+  // Ohne das rückt die Hand schon mitten in der Figur Ton für Ton zum nächsten Griff. Sie soll erst danach springen.
+  const figures = new Map()
+  if (W.figure) for (let i = 0; i < sl.length;) {
+    let k = 2, len = 0
+    for (; k <= 6; k++) { len = k; while (i + len < sl.length && key[i + len] === key[i + len - k]) len++; if (len >= 3 * k && new Set(key.slice(i, i + k)).size > 1) break }
+    if (k > 6) { i++; continue }
+    len -= len % k // Der angefangene Rest gehört schon zum Nächsten
+    // Derselbe Kreis von Griffen heißt gleich, egal wo er beginnt
+    const turn = j => [...key.slice(i + j, i + k), ...key.slice(i, i + j)].join('|')
+    for (let j = 0; j < len; j++) group(figures, turn(j % k), i + j)
+    i += len
+  }
+  for (const at of figures.values()) agree(at, W.figure)
   return hint
 }
 
@@ -209,7 +230,7 @@ function search(notes, hand, opt, hint) {
         const add = (_, v) => { cost += v }
         if (!strict) for (const n of cur) if (n.lock && n.lock !== n.f) cost += 300
         for (const n of cur) if (n.edge && n.edge !== n.f) cost += 30
-        if (hint) for (const n of cur) if (hint[n.i] && hint[n.i] !== n.f) cost += W.pattern
+        if (hint) for (const n of cur) if (hint[n.i] && hint[n.i].f !== n.f) cost += hint[n.i].w
         if (opt.thumbs) for (const n of cur) { const t = opt.thumbs[n.i]; if (t && (t === 1) !== (n.f === 1)) cost += W.school }
         for (let a = 0; a < cur.length && ok; a++) for (let b = a + 1; b < cur.length; b++) {
           const { k, d } = reach(hand, cur[a], cur[b]), s = S[k]

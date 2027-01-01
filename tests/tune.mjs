@@ -4,7 +4,7 @@ import { score } from './bench.mjs'
 let seed=7; const rnd=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648
 const train=scales.filter((_,i)=>i%2===0), test=scales.filter((_,i)=>i%2)
 const ptrain=passages.filter((_,i)=>i%2===0), ptest=passages.filter((_,i)=>i%2)
-const keys=Object.keys(WEIGHTS).filter(k=>k!=='pattern'), base={...WEIGHTS}
+const keys=Object.keys(WEIGHTS).filter(k=>k!=='pattern'&&k!=='figure'), base={...WEIGHTS}
 const val=(W,a,b)=>{const o={weights:{...W,pattern:0}};return score(a,o).pct*.6+score(b,o).pct*.4}
 const reg=W=>keys.reduce((q,k)=>q+Math.abs(Math.log((W[k]+.1)/(base[k]+.1))),0)*.12
 let best={...base},bv=val(best,train,ptrain)

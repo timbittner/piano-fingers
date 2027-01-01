@@ -663,7 +663,22 @@ async function holding() {
   for (const m of ['tempo', 'hoeren']) { await p.click('[data-p=exit]'); await open(m); await p.waitForFunction(() => window.__player.state.t > window.__player.st.a + 0.9); a = await look(); ok(a.past > 0.8 && a.on, `Die Zahl bleibt auch im Modus ${m}`, JSON.stringify(a)) }
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { holding, rolling, arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
+// Wiederholtes behält seinen Fingersatz: eine Figur bis zum letzten Ton, auch wenn danach ein Sprung kommt, und ein kurzes Motiv überall im Stück
+async function repeats() {
+  const p = await page(), b = 480, evs = []
+  const put = (ps, at, d) => { for (const k of ps) evs.push([at * b, k, 80], [(at + d) * b - 4, k, 0]) }
+  // Rechte Hand aus „Shelter“, Takt 1 bis 9: [Takt, Schlag, Dauer, Tasten]
+  for (let m = 0; m < 8; m++) if (m % 4 < 3) { if (m !== 6) put([72], m * 4, 1); else put([79], 24, 1); put([81], m * 4 + 1, 0.25); put([79], m * 4 + 1.25, 0.5) } else for (let i = 0; i < 12; i++) put([[76, 72, 74][i % 3]], m * 4 + i / 3, 1 / 3)
+  for (const [m, at, d, ps] of [[0, 1.75, 2.25, [72]], [1, 1.75, 1.25, [71, 74]], [1, 3, 0.5, [74]], [1, 3.5, 0.5, [72]], [2, 1.75, 1.75, [72]], [2, 3.5, 0.5, [76]], [4, 1.75, 2.25, [72]], [5, 1.75, 1.25, [74]], [5, 3, 0.5, [76]], [5, 3.5, 0.5, [79]], [6, 1.75, 1.75, [72]], [6, 3.5, 0.5, [76]], [8, 0, 1, [65, 69, 72]], [8, 1, 0.25, [69, 81]], [8, 1.25, 0.5, [67, 79]], [8, 1.75, 1.75, [65, 69, 72]]]) put(ps, m * 4 + at, d)
+  let t = 0; const right = evs.sort((x, y) => x[0] - y[0] || x[2] - y[2]).flatMap(([at, k, v]) => { const d = Math.round(at) - t; t = Math.round(at); return [...vlq(d), 0x90, k, v] })
+  await p.goto(url + '#stuecke'); await p.setInputFiles('#file', { name: 'figur.mid', mimeType: 'application/octet-stream', buffer: mid([...head, ...right, ...eot], [...mel(Array(9).fill(41), 0), ...eot]) }); await p.waitForSelector('#impf'); await p.fill('#imp-bpm', '90'); await p.click('text=Fingersatz berechnen'); await p.waitForSelector('.way')
+  await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player')
+  const f = await p.evaluate(() => { const spb = 60 / 90, r = window.__player.song.notes.filter(n => n.h === 'R'), at = m => r.filter(n => n.s > m * 4 * spb - 0.02 && n.s < (m + 1) * 4 * spb - 0.02).map(n => n.f).join(''); return [0, 2, 3, 4, 7].map(at) })
+  ok(f[2] === '312312312312' && f[4] === f[2], 'Triolen behalten 3 1 2 bis zum Schluss, auch vor dem Sprung zum Akkord', `${f[2]} ${f[4]}`)
+  ok(f[0] === '1541' && f[1].startsWith('1541') && f[3] === '1541', 'Dasselbe Motiv bekommt in jedem Takt dieselben Finger', `${f[0]} ${f[1]} ${f[3]}`)
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { repeats, holding, rolling, arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
