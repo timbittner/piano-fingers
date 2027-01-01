@@ -599,7 +599,31 @@ async function grips() {
   await p.click('.result .go >> text=Jetzt im Tempo'); await robot(p); await p.waitForSelector('.result'); ok(await p.locator('text=Übung geschafft').count() === 1, 'Wechsel im Tempo geschafft', await p.textContent('.result .big'))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
+// Gerollte Akkorde: MIDI so, wie MuseScore sie schreibt (jeder Ton 66 ms nach dem vorigen, alle enden zusammen), und MusicXML mit Schlange
+async function arpeggio() {
+  const p = await page(), put = async (name, buffer, bpm) => { await p.goto(url + '#stuecke'); await p.setInputFiles('#file', { name, mimeType: 'application/octet-stream', buffer }); await p.waitForSelector('#impf'); if (bpm) await p.fill('#imp-bpm', bpm); await p.click('text=Fingersatz berechnen'); await p.waitForSelector('.way') }
+  const open = async mode => { await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player'); await p.click(`[data-mode=${mode}]`) }
+  const seen = () => p.evaluate(() => { const s = window.__player.song, r = [...new Set(s.notes.map(n => n.roll).filter(Boolean))]; return { r: r.map(r => (r.up ? '' : '-') + s.notes.filter(n => n.roll === r).map(n => n.p).join('.')).join(' '), g: window.__player.state.groups.map(g => g.notes.length).join(), gap: Math.round(r.reduce((m, r) => Math.max(m, (r.z - r.s) / (s.notes.filter(n => n.roll === r).length - 1)), 0) * 1000) } })
+  // 480 Ticks je Viertel bei 120: 64 Ticks sind 67 ms. Akkord aufwärts, Akkord abwärts, gegriffener Akkord, dann ein Lauf genauso schnell.
+  const evs = l => { let t = 0; return l.sort((a, b) => a[0] - b[0] || a[2] - b[2]).map(([at, p, v]) => { const d = at - t; t = at; return [...vlq(d), 0x90, p, v] }) }
+  const notes = (ps, at, step, end) => ps.flatMap((k, i) => [[at + i * step, k, 80], [end ?? at + (i + 1) * step - 2, k, 0]])
+  const right = evs([...notes([60, 64, 67, 72], 0, 64, 950), ...notes([72, 67, 64], 960, 64, 1900), ...notes([60, 64, 67], 1920, 0, 2870), ...notes([60, 62, 64, 65, 67, 69, 71, 72], 2880, 64)]), left = evs(notes([36, 43, 48], 0, 64, 1900))
+  await put('schlange.mid', mid([...head, ...right, ...eot], [...left, ...eot])); await open('warten')
+  let s = await seen(); ok(s.r === '36.43.48 60.64.67.72 -72.67.64' && s.g === '7,3,3,1,1,1,1,1,1,1,1', 'Gerollte Akkorde erkannt, der schnelle Lauf bleibt ein Lauf', JSON.stringify(s))
+  ok(await p.evaluate(() => { const n = window.__player.song.notes.filter(n => n.roll && n.h === 'R').slice(0, 4); return n.map(n => n.f).join('') === '1235' && new Set(n.map(n => n.pos)).size === 1 && new Set(n.map(n => n.q)).size === 1 }), 'Ein gerollter Akkord hat den Fingersatz eines Griffs')
+  await p.click('#pl-staff'); await p.waitForTimeout(300); await p.pic('arpeggio')
+  await p.click('#pl-play'); await wait(p); await p.waitForSelector('.result'); ok(await p.textContent('.result .big') === '100 %', 'Gerollt im Warten gespielt')
+  await p.click('.result >> text=Fertig'); await open('tempo'); await p.click('#pl-play'); await robot(p); await p.waitForSelector('.result'); ok(/^(9\d|100) %/.test(await p.textContent('.result .big')), 'Gerollt im Tempo gespielt', await p.textContent('.result .big'))
+  // Halb so schnell importiert: Der Akkord dauert länger, gerollt wird er so schnell wie vorher
+  await p.click('.result >> text=Fertig'); await put('langsam.mid', mid([...head, ...right, ...eot], [...left, ...eot]), '60'); await open('warten')
+  s = await seen(); ok(s.r === '36.43.48 60.64.67.72 -72.67.64' && s.gap === 67, 'Langsamer importiert rollt es gleich schnell', JSON.stringify(s)); await p.click('[data-p=exit]')
+  const C = (ps, staff, a) => ps.map((k, i) => `<note>${i ? '<chord/>' : ''}<pitch><step>${k[0]}</step><octave>${k[1]}</octave></pitch><duration>2</duration><staff>${staff}</staff>${a ? `<notations><arpeggiate${a}/></notations>` : ''}</note>`).join('')
+  const bars = [[' ', ' '], [' direction="down"', ''], [' number="1"', ' number="1"']].map(([r, l], i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>1</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes><sound tempo="100"/>'}${C(['E4', 'G4', 'C5'], 1, r)}<backup><duration>2</duration></backup>${C(['C3', 'G3'], 2, l)}</measure>`).join('')
+  await put('schlange.musicxml', Buffer.from(`<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>Klavier</part-name></score-part></part-list><part id="P1">${bars}</part></score-partwise>`)); await open('warten')
+  s = await seen(); ok(s.r === '48.55 64.67.72 -72.67.64 48.55.64.67.72' && s.g === '5,5,5' && s.gap === 66, 'Schlange aus MusicXML: je Hand, abwärts und durch beide Systeme', JSON.stringify(s))
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

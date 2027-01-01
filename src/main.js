@@ -1,7 +1,7 @@
 // Ansichten und Navigation.
 import { UNITS, LESSONS, SOURCES } from './path.js'
 import { SONGS, LEVEL } from './songs.js'
-import { fromShort, prepare, readFile, assemble, noteName, why, barSpan, barAt, moveLabel, parsePitch } from './music.js'
+import { fromShort, prepare, readFile, assemble, retime, noteName, why, barSpan, barAt, moveLabel, parsePitch } from './music.js'
 import { alternatives, isBlack } from './fingering.js'
 import { db, save, persistent, backup, restore, record, passed, due, day, midi, connect, tone, last, saveLast } from './io.js'
 import { openPlayer, COL } from './player.js'
@@ -166,12 +166,11 @@ async function takeFile(f) {
   try { pending = await readFile(f); importForm(); box.scrollIntoView({ block: 'nearest' }) } catch (e) { box.innerHTML = `<p class="warn">${esc(e.message || 'Die Datei lässt sich nicht lesen.')}</p>` }
 }
 function saveImport() {
-  const r = pending, bpm = +document.getElementById('imp-bpm').value || r.bpm, k = r.bpm / bpm
+  const r = pending, bpm = +document.getElementById('imp-bpm').value || r.bpm
   document.querySelectorAll('#impf select').forEach(s => { r.tracks[s.dataset.t].hand = s.value })
-  const o = assemble({ ...r, title: document.getElementById('imp-title').value.trim() || 'Ohne Titel' }), err = m => { const e = document.getElementById('imp-err'); e.hidden = false; e.textContent = m }
+  let o = assemble({ ...r, title: document.getElementById('imp-title').value.trim() || 'Ohne Titel' }), err = m => { const e = document.getElementById('imp-err'); e.hidden = false; e.textContent = m }
   if (!o.notes.length) return err('Ordne mindestens einer Spur eine Hand zu.')
-  const q = x => Math.round(x * k * 1000) / 1000
-  o.notes = o.notes.map(n => ({ ...n, s: q(n.s), e: q(n.e), q: Math.round(n.q * 100) / 100 })); o.bars = o.bars.map(q); o.end = q(o.end); o.beat = q(o.beat); o.bpm = bpm
+  o = retime(o, bpm)
   const id = 'e' + Date.now().toString(36)
   db().songs[id] = o
   if (!save()) { delete db().songs[id]; return err('Der Speicher ist voll. Lösche ein Stück und versuch es noch einmal.') }
@@ -215,7 +214,7 @@ function roll(s, q, ns) {
 }
 function detail(s, i) {
   const n = s.notes[i], ns = s.notes.filter(x => x.h === n.h), P = s.pos[n.h][n.pos], nx = s.pos[n.h][n.pos + 1], k = ns.indexOf(n)
-  const alt = alternatives(ns.map(x => ({ ...x, lock: x.i === i ? 0 : x.lock })), ns.map(x => x.f), k, n.h, S().size), ks = Object.values(P.full)
+  const alt = alternatives(ns.map(x => ({ ...x, s: x.g ?? x.s, lock: x.i === i ? 0 : x.lock })), ns.map(x => x.f), k, n.h, S().size), ks = Object.values(P.full)
   const word = e => (e < 0.4 ? 'gleich gut' : e < 4 ? 'geht auch' : e < 12 ? 'umständlich' : 'kaum spielbar')
   return `<div class="detail two"><div><h2>${noteName(n.p, S().names, n.acc)} mit Finger ${n.f}</h2><p>${esc(why(s, i, S().names))}</p>${n.f2 !== n.f && !n.printed && !n.mine ? `<p class="mut">Das zweite Rechenmodell nähme hier Finger ${n.f2}. Beides kann richtig sein, nimm das Bequemere.</p>` : ''}
   <div class="fing alt" role="group" aria-label="Finger festlegen">${[1, 2, 3, 4, 5].map(f => { const a = alt.find(x => x.f === f); return `<button data-a="setf" data-n="${i}" data-f="${f}" aria-pressed="${n.f === f}"><b>${f}</b><small>${n.f === f ? (n.mine ? 'deine Wahl' : 'gewählt') : word(a.extra)}</small></button>` }).join('')}</div>${n.mine ? `<button class="tb" data-a="setf" data-n="${i}" data-f="0">Wieder automatisch</button>` : ''}</div>

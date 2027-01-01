@@ -1,5 +1,5 @@
 // Notennamen, Kurzschrift, MIDI- und MusicXML-Import, Aufbereitung zum Übungsstück.
-import { fingerHand, positions, splitHands, schoolThumbs, isBlack } from './fingering.js'
+import { fingerHand, positions, splitHands, schoolThumbs, isBlack, canGrip } from './fingering.js'
 
 const STEM = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'H' }
 const USUAL = [0, 1, 0, -1, 0, 0, 1, 0, -1, 0, -1, 0] // ohne Stück drumherum: Cis, Es, Fis, As, B
@@ -176,7 +176,7 @@ export function parseXml(text) {
             const p = STEP[pc.querySelector('step').textContent.toLowerCase()] + num(pc, 'alter', 0) + 12 * (num(pc, 'octave', 4) + 1)
             const staff = num(e, 'staff', 1), k = staff + ':' + p, ties = [...e.querySelectorAll('tie')].map(x => x.getAttribute('type'))
             if (ties.includes('stop') && tied[k]) tied[k].d += d
-            else { const n = { p, m: mi, o: last - st, d }; const f = num(e, 'fingering', 0); if (f >= 1 && f <= 5) n.lock = f; (by[staff] ||= []).push(n); tied[k] = n }
+            else { const n = { p, m: mi, o: last - st, d }, w = e.querySelector('arpeggiate'); if (w) n.arp = { down: w.getAttribute('direction') === 'down', k: w.getAttribute('number') ? pi + '/' + w.getAttribute('number') : pi + '.' + staff }; const f = num(e, 'fingering', 0); if (f >= 1 && f <= 5) n.lock = f; (by[staff] ||= []).push(n); tied[k] = n }
             if (!ties.includes('start')) delete tied[k]
           }
           if (!e.querySelector('chord')) cur += d
@@ -211,11 +211,63 @@ export function parseXml(text) {
     if (tm.length) bpm = tm[0].bpm
     const s = 60 / bpm
     bars.push(t)
-    tracks.forEach((tr, i) => { for (const n of tr.raw) if (n.m === m) notes[i].push({ p: n.p, s: t + n.o * s, e: t + (n.o + n.d) * s - 0.01, q: n.d, ...(n.lock ? { lock: n.lock } : {}) }) })
+    const late = arpeggios(tracks.flatMap(tr => tr.raw.filter(n => n.m === m && n.arp)), s)
+    tracks.forEach((tr, i) => { for (const n of tr.raw) if (n.m === m) notes[i].push({ p: n.p, s: t + n.o * s + (late.get(n) || 0), e: t + (n.o + n.d) * s - 0.01, q: n.d, ...(n.lock ? { lock: n.lock } : {}) }) })
     t += barLen[m] * s
   }
   const title = doc.querySelector('work-title, movement-title')?.textContent || ''
   return { title, by: doc.querySelector('creator[type="composer"]')?.textContent || '', tracks: tracks.map((x, i) => ({ name: x.name, notes: notes[i] })), bars, meter, bpm: Math.round(bpm0), beat: 60 / bpm0, end: t, pick: barLen[0] < meter - 0.01 ? 1 : 0 }
+}
+
+// ---- Gerollte Akkorde: die Schlange vor dem Akkord ----
+const ROLL = 0.066 // so viele Sekunden nach dem vorigen Ton lässt MuseScore den nächsten kommen
+/** Wie viel später als der Akkord jeder Ton mit Schlange kommt. Nur eine gemeinsame Nummer verbindet beide Systeme zu einer langen Schlange. s = Sekunden je Viertel. */
+function arpeggios(ns, s) {
+  const by = new Map(), late = new Map()
+  for (const n of ns) { const k = n.arp.k + '@' + n.o.toFixed(3); by.set(k, [...(by.get(k) || []), n]) }
+  for (const c of by.values()) {
+    const step = Math.min(ROLL, Math.min(...c.map(n => n.d)) * s / 2 / c.length)
+    c.sort((a, b) => (a.p - b.p) * (c[0].arp.down ? -1 : 1)).forEach((n, i) => late.set(n, i * step))
+  }
+  return late
+}
+/** Findet gerollte Akkorde an den Zeiten: dicht nacheinander, nur aufwärts oder nur abwärts, und alle Töne bleiben liegen.
+ *  Ein Lauf ist das nicht, da endet jeder Ton mit dem nächsten. notes nach Beginn sortiert, bpm in Vierteln.
+ *  Jeder Ton eines Akkords bekommt dasselbe roll: s = Beginn, z = letzter Anschlag, up = aufwärts. */
+export function findRolls(notes, bpm) {
+  const gap = Math.max(0.07, Math.min(0.12, 0.2 * 60 / bpm)) // Sechzehntel sind immer weiter auseinander
+  const stay = ns => { const z = ns.at(-1).s, es = ns.map(n => n.e - z); return Math.min(...es) > Math.max(...es) / 2 }
+  const mark = (ns, up) => { const roll = { s: ns[0].s, z: ns.at(-1).s, up }; for (const n of ns) n.roll = roll; return ns }
+  const chain = (hs, i, d) => {
+    const c = [hs[i]]
+    for (let j = i + 1; j < hs.length && hs[j].s - c.at(-1).s <= gap; j++) { const n = hs[j], l = c.at(-1); if (!n.roll && n.s - l.s > 0.005 && (n.p - l.p) * d > 0 && stay([...c, n])) c.push(n) }
+    return c
+  }
+  const found = []
+  for (const h of new Set(notes.map(n => n.h))) {
+    const hs = notes.filter(n => n.h === h)
+    hs.forEach((n, i) => {
+      // Beginnen mehrere Töne zusammen, gehört der mit der längsten Kette zur Schlange
+      let best = []
+      for (let j = i; j < hs.length && hs[j].s - n.s <= 0.005; j++) if (!hs[j].roll) for (const d of [1, -1]) {
+        const c = chain(hs, j, d)
+        if (c.length > best.length) best = Object.assign(c, { up: d > 0 })
+      }
+      if (best.length > 1 && best.at(-1).s - best[0].s > 0.031) found.push(mark(best, best.up))
+    })
+  }
+  // Geht die Schlange durch beide Systeme, rollt die zweite Hand dort weiter, wo die erste aufhört
+  found.sort((a, b) => a[0].s - b[0].s)
+  for (const a of found) for (const b of found) {
+    const d = b[0].s - a.at(-1).s
+    if (a[0].h !== b[0].h && a.up === b.up && a[0].roll !== b[0].roll && d > 0.031 && d <= gap && (b[0].p - a.at(-1).p) * (a.up ? 1 : -1) > 0 && stay([...a, ...b])) mark([...a, ...b], a.up)
+  }
+  return notes
+}
+/** Beim Import: anderes Tempo für ein Rohstück. Die Töne einer Schlange folgen danach so schnell aufeinander wie vorher. */
+export function retime(o, bpm) {
+  const k = o.bpm / bpm, q = x => Math.round(x * 1000) / 1000, notes = findRolls(o.notes.map(n => ({ ...n })).sort((a, b) => a.s - b.s || a.p - b.p), o.bpm)
+  return { ...o, bpm, bars: o.bars.map(x => q(x * k)), end: q(o.end * k), beat: q(o.beat * k), notes: notes.map(({ roll, ...n }) => ({ ...n, s: q(roll ? roll.s * k + (n.s - roll.s) * Math.min(1, k) : n.s * k), e: q(n.e * k), q: Math.round(n.q * 100) / 100 })) }
 }
 
 /** Spielt MuseScore Akkordsymbole mit, landen sie als eigene Stimme in der MIDI-Datei: der Grundton tief im Bass, der Rest über eine Oktave höher. */
@@ -243,12 +295,15 @@ export async function readFile(file) {
   return raw
 }
 
+/** Dieselben Töne, gerollte Akkorde aber auf einen Schlag. */
+const grips = (notes, bpm) => { const c = notes.map(n => ({ ...n })); findRolls([...c].sort((a, b) => a.s - b.s || a.p - b.p), bpm); return c.map(n => ({ ...n, s: n.roll?.s ?? n.s })) }
+
 /** Aus Import und Handzuordnung ein speicherbares Rohstück machen. */
 export function assemble(raw) {
   const notes = []
   for (const t of raw.tracks) {
     if (t.hand === 'aus') continue
-    const hs = t.hand === 'auto' ? splitHands(t.notes) : null
+    const hs = t.hand === 'auto' ? splitHands(grips(t.notes, raw.bpm)) : null
     t.notes.forEach((n, i) => notes.push({ ...n, h: hs ? hs[i] : t.hand }))
   }
   return { title: raw.title, by: raw.by || '', bpm: raw.bpm, meter: raw.meter, beat: raw.beat, bars: raw.bars, end: raw.end, pick: raw.pick || 0, notes }
@@ -261,16 +316,22 @@ export function prepare(raw, { size = 'M', user = {} } = {}) {
   song.end = Math.max(song.end || 0, ...song.notes.map(n => n.e))
   song.hands = ['R', 'L'].filter(h => song.notes.some(n => n.h === h))
   spell(song.notes)
+  findRolls(song.notes, song.bpm)
+  // Ein gerollter Akkord ist ein Griff, wenn die Hand ihn umfassen kann. g = Beginn des Griffs. In den Noten ist jeder Ton so lang wie der erste.
+  for (const r of new Set(song.notes.map(n => n.roll).filter(Boolean))) {
+    const all = song.notes.filter(n => n.roll === r), q = Math.max(...all.map(n => n.q || 0))
+    for (const h of song.hands) { const c = all.filter(n => n.h === h), one = canGrip(c.map(n => n.p), h, size); for (const n of c) { if (one) n.g = r.s; if (q) n.q = q } }
+  }
   song.pos = {}
   song.notes.forEach((n, i) => { n.i = i; n.printed = n.lock || 0; if (user[i]) { n.lock = user[i]; n.mine = true } })
   for (const h of song.hands) {
-    const ns = song.notes.filter(n => n.h === h)
+    const ns = song.notes.filter(n => n.h === h).map(n => (n.g == null ? n : { ...n, s: n.g }))
     const f = fingerHand(ns, h, { size }), alt = fingerHand(ns.map(n => ({ ...n, lock: 0 })), h, { size, model: 'tempo' }), sc = schoolThumbs(ns, h)
-    ns.forEach((n, i) => { n.f = f[i]; n.f2 = alt[i]; n.school = sc[i] || 0 })
+    ns.forEach((n, i) => Object.assign(song.notes[n.i], { f: f[i], f2: alt[i], school: sc[i] || 0 }))
     song.pos[h] = positions(ns, f, h, size).map(p => ({ ...p, h, notes: p.idx.map(i => ns[i].i) }))
     song.pos[h].forEach((p, k) => p.notes.forEach(i => { song.notes[i].pos = k }))
     // Anker: erste Scheibe jeder Lage
-    song.pos[h].forEach(p => { for (const i of p.notes) song.notes[i].head = Math.abs(song.notes[i].s - p.s) < 0.031 })
+    song.pos[h].forEach(p => { for (const i of p.notes) song.notes[i].head = Math.abs((song.notes[i].g ?? song.notes[i].s) - p.s) < 0.031 })
   }
   song.sections = sections(song)
   const ps = song.notes.map(n => n.p)
@@ -307,6 +368,7 @@ export function why(song, i, names) {
   const n = song.notes[i], P = song.pos[n.h][n.pos], nm = noteName(n.p, names, n.acc), out = []
   if (n.mine) out.push(`Finger ${n.f} hast du selbst festgelegt.`)
   else if (n.printed) out.push(`Finger ${n.f} steht so in den Noten.`)
+  if (n.roll) out.push(`Gerollter Akkord: Die Töne kommen schnell nacheinander, von ${n.roll.up ? 'unten nach oben' : 'oben nach unten'}, und alle Tasten bleiben liegen.`)
   const mv = P.move
   if (n.head && mv) {
     const rest = P.notes.length, dir = mv.dir > 0 ? 'nach rechts' : 'nach links'

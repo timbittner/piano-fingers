@@ -117,6 +117,12 @@ export function slices(notes) {
 const COMBOS = [[], [], [], [], [], []]
 for (let m = 1; m < 32; m++) { const c = [1, 2, 3, 4, 5].filter(f => m & (1 << (f - 1))); COMBOS[c.length].push(c) }
 
+/** Liegen diese Tasten zusammen unter einer Hand? Sonst muss sie beim Rollen springen. */
+export const canGrip = (ps, hand, size = 'M') => (COMBOS[ps.length] || []).some(c => {
+  const fs = hand === 'R' ? c : [...c].reverse(), ks = [...ps].sort((a, b) => a - b).map((p, j) => ({ x: keyPos(p), f: fs[j] }))
+  return ks.every((a, i) => ks.slice(i + 1).every(b => { const { k, d } = reach(hand, a, b), s = SPAN[size][k]; return d >= Math.max(0, s[0]) && d <= s[5] }))
+})
+
 /**
  * Fingersatz für eine Hand.
  * notes: [{p, s, e, lock?}], s/e in Sekunden bei Zieltempo. lock = fest vorgegebener Finger.
