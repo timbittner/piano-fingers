@@ -678,7 +678,24 @@ async function repeats() {
   ok(f[0] === '1541' && f[1].startsWith('1541') && f[3] === '1541', 'Dasselbe Motiv bekommt in jedem Takt dieselben Finger', `${f[0]} ${f[1]} ${f[3]}`)
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { repeats, holding, rolling, arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
+// Aus „Sweden“: Bassschleife, Akkorde mit Melodie darüber und Oktaven
+async function loops() {
+  const p = await page(), b = 480
+  const track = ns => { let t = 0; return ns.flatMap(([ps, at, d]) => ps.flatMap(k => [[at * b, k, 80], [(at + d) * b - 4, k, 0]])).sort((x, y) => x[0] - y[0] || x[2] - y[2]).flatMap(([at, k, v]) => { const d = at - t; t = at; return [...vlq(d), 0x90, k, v] }) }
+  const R = [], L = []
+  for (let i = 0; i < 4; i++) { // je zwei Takte
+    const o = i * 8; [40, 42, 43, 47, 45, 43].forEach((k, j) => L.push([[k], o + j, 1])); L.push([[38], o + 6, 2])
+    R.push([[52, 55, 59], o, 1], [[69], o + 1, 0.5], [[71], o + 1.5, 0.5], [[57, 62, 66], o + 2, 1.5], [[62], o + 3.5, 0.25], [[64], o + 3.75, 0.25], [[54, 57, 61], o + 4, 1.5], [[66], o + 5.5, 0.25], [[69], o + 5.75, 0.25], i % 2 ? [[57, 69], o + 6, 2] : [[57, 61, 64], o + 6, 2])
+  }
+  await p.goto(url + '#stuecke'); await p.setInputFiles('#file', { name: 'schleife.mid', mimeType: 'application/octet-stream', buffer: mid([...head, ...track(R), ...eot], [...track(L), ...eot]) }); await p.waitForSelector('#impf'); await p.fill('#imp-bpm', '44'); await p.click('text=Fingersatz berechnen'); await p.waitForSelector('.way')
+  await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player')
+  const r = await p.evaluate(() => { const s = window.__player.song, grip = ps => [...new Set(s.notes.filter(n => n.h === 'R' && n.p === ps[0]).map(n => s.notes.filter(m => m.h === 'R' && m.s === n.s)).filter(c => c.map(n => n.p).join() === ps.join()).map(c => c.map(n => n.f).join('')))].join(); return { bass: s.notes.filter(n => n.h === 'L').map(n => n.f).join(''), egh: grip([52, 55, 59]), adf: grip([57, 62, 66]), okt: grip([57, 69]), stay: s.hands.flatMap(h => s.pos[h]).filter(q => q.move?.hold && !q.keys[q.move.hold] && q.notes.filter(i => Math.abs(s.notes[i].s - q.s) < 0.03).length > 1).length } })
+  ok(/^(4321\d\d5){4}$/.test(r.bass), 'Bassschleife: 4 auf E, dann liegt die 5 schon auf dem tiefen D', r.bass)
+  ok(r.egh === '135' && /^\d{3}$/.test(r.adf), 'Derselbe Akkord bekommt immer denselben Griff', `${r.egh} ${r.adf}`)
+  ok(r.okt === '15', 'Oktaven greifen 1 und 5', r.okt); ok(r.stay === 0, 'Vor einem ganzen Akkord heißt es nicht, ein Finger bleibe liegen')
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { loops, repeats, holding, rolling, arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

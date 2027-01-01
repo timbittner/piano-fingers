@@ -10,6 +10,7 @@
 
 const POS = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12]
 export const keyPos = p => 14 * Math.floor(p / 12) + POS[p % 12]
+const pitchAt = x => 12 * Math.floor(x / 14) + POS.indexOf(x % 14)
 export const isBlack = p => [1, 3, 6, 8, 10].includes(p % 12)
 
 // [minPrac, minComf, minRel, maxRel, maxComf, maxPrac] je Fingerpaar, 14 Einheiten = Oktave
@@ -28,9 +29,12 @@ export const WEIGHTS = {
   pass: 1.57, passBlack: 2, repeatOther: 1, shift: 14.3,
   posChange: 1.86, posFull: 0.96, posSize: 0.22, sameOuter: 0.95,
   move: 1.9, // * Grundpreis, wenn die Hand springt
+  far: 2, // * weiter als so viele Einheiten wird ein Sprung nicht teurer: Die Hand hebt ohnehin ab
   natural: 0.44, // * je Einheit Abweichung von der entspannten Ablage (Finger auf Nachbartasten)
   pass2: 1.7, // * Untersatz direkt nach Finger 2 statt nach 3 oder 4
   pattern: 1.5, // * wiederholte Stelle weicht von ihrem Fingersatz ab
+  octave: 10, // * Oktave ohne den kleinen Finger
+  chord: 4, // * derselbe Akkord mit anderem Griff als sonst im Stück
   figure: 50, // * Figur, die sich direkt wiederholt, wechselt mittendrin den Fingersatz
   school: 8, // * Daumen steht in einem Tonleiterlauf anders als im Schulfingersatz
 }
@@ -40,7 +44,8 @@ const sgn = hand => (hand === 'R' ? 1 : -1)
 
 function reach(hand, a, b) {
   const [lo, hi] = a.f < b.f ? [a, b] : [b, a]
-  return { k: lo.f * 10 + hi.f, d: (hi.x - lo.x) * sgn(hand) }
+  const d = (hi.x - lo.x) * sgn(hand)
+  return { k: lo.f * 10 + hi.f, d: Math.abs(d) === 3 && Math.abs(pitchAt(hi.x) - pitchAt(lo.x)) === 2 ? 2 * Math.sign(d) : d }
 }
 
 function spanCost(s, d, W, add) {
@@ -59,12 +64,12 @@ function keyCost(n, W, add) {
 
 function pairCost(hand, S, W, a, b, gap, add) {
   if (a.f === b.f) {
-    if (a.x !== b.x) add('shift', (W.move + W.shift * Math.abs(a.x - b.x)) * urgency(gap))
+    if (a.x !== b.x) add('shift', (W.move + W.shift * Math.min(W.far, Math.abs(a.x - b.x))) * urgency(gap))
     return
   }
   const { k, d } = reach(hand, a, b), s = S[k]
   const over = Math.max(s[0] - d, d - s[5], 0)
-  if (over > 0) { add('shift', (W.move + W.shift * over) * urgency(gap)); return }
+  if (over > 0) { add('shift', (W.move + W.shift * Math.min(W.far, over)) * urgency(gap)); return }
   spanCost(s, d, W, add)
   if (d > 0) add('natural', W.natural * Math.abs(d - NAT[k]))
   if (a.x === b.x) add('repeatOther', W.repeatOther)
@@ -196,6 +201,10 @@ function patternHints(notes, f, W) {
       for (let j = 0; j < n; j++) { agree(at.map(i => i + j), W.pattern); if (n === 5) for (const i of at) size[i + j] = Math.max(size[i + j], at.length) }
     }
   }
+  // Derselbe Akkord bekommt im ganzen Stück möglichst denselben Griff
+  const chords = new Map()
+  sl.forEach((o, i) => { if (o.idx.length > 1) group(chords, key[i], i) })
+  for (const at of chords.values()) if (W.chord && at.length > 1) agree(at, W.chord)
   // Eine Figur aus zwei bis sechs Griffen, mindestens dreimal direkt hintereinander, läuft bis zum Schluss gleich durch, und überall im Stück gleich.
   // Ohne das rückt die Hand schon mitten in der Figur Ton für Ton zum nächsten Griff. Sie soll erst danach springen.
   const figures = new Map()
@@ -235,8 +244,11 @@ function search(notes, hand, opt, hint) {
         for (let a = 0; a < cur.length && ok; a++) for (let b = a + 1; b < cur.length; b++) {
           const { k, d } = reach(hand, cur[a], cur[b]), s = S[k]
           const over = Math.max(s[0] - d, d - s[5], 0)
-          if (over > 0 || d < 0) { if (strict) { ok = false; break } cost += 50 * (over + 1) }
-          else if (b === a + 1) { spanCost(s, d, W, add); if (!tempo) cost += W.natural * Math.abs(d - NAT[k]) }
+          if (over > 0 || d < 0) { if (strict) { ok = false; break } cost += 50 * (over + 1); continue }
+          // Oktaven greifen 1 und 5. Die 4 nimmt nur schwarze Tasten.
+          const top = cur[a].f > cur[b].f ? cur[a] : cur[b]
+          if (d >= 14 && (top.f < 4 || top.f === 4 && !top.b)) cost += W.octave
+          if (b === a + 1) { spanCost(s, d, W, add); if (!tempo) cost += W.natural * Math.abs(d - NAT[k]) }
         }
         if (ok) inner.push({ cur, cost })
       }
@@ -379,7 +391,8 @@ export function positions(notes, fingers, hand, size = 'M') {
     const prev = seg, a = prev ? sl[si - 1].idx.map(i => ({ p: notes[i].p, f: fingers[i], e: notes[i].e })) : []
     seg = { s: o.s, e: end, keys: {}, hold: {}, idx: [...all], move: null, a, b: ns }
     ns.forEach(n => { seg.keys[n.f] = n.p })
-    if (a.length === 1 && o.s - a[0].e < 0.25 && !seg.keys[a[0].f] && fits({ [a[0].f]: a[0].p }, ns)) seg.hold = { [a[0].f]: a[0].p }
+    // Als Anker liegen bleiben kann ein Finger von Ton zu Ton. Für einen ganzen Akkord wird die Hand neu aufgelegt.
+    if (a.length === 1 && ns.length === 1 && o.s - a[0].e < 0.25 && !seg.keys[a[0].f] && fits({ [a[0].f]: a[0].p }, ns)) seg.hold = { [a[0].f]: a[0].p }
     out.push(seg)
   })
   out.forEach((q, i) => {
