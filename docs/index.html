@@ -714,7 +714,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     let layer = [{ cost: 0, cur: [], p2: null, held: [], prev: null }];
     const BEAM = 60;
     sl.forEach((sc, si) => {
-      const keys = sc.idx.map((i) => ({ i, x: keyPos(notes[i].p), b: isBlack(notes[i].p), e: notes[i].e, lock: notes[i].lock || 0 }));
+      const keys = sc.idx.map((i) => ({ i, x: keyPos(notes[i].p), b: isBlack(notes[i].p), e: notes[i].e, lock: notes[i].lock || 0, wide: notes[i].wide, edge: notes[i].edge }));
       const inner = [];
       for (const strict of [true, false]) {
         for (const c of COMBOS[keys.length]) {
@@ -728,6 +728,7 @@ body.playing { overflow: hidden; background: var(--pet) }
           if (!strict) {
             for (const n of cur) if (n.lock && n.lock !== n.f) cost += 300;
           }
+          for (const n of cur) if (n.edge && n.edge !== n.f) cost += 30;
           if (hint) {
             for (const n of cur) if (hint[n.i] && hint[n.i] !== n.f) cost += W.pattern;
           }
@@ -765,6 +766,7 @@ body.playing { overflow: hidden; background: var(--pet) }
             cost += v;
           };
           for (const h of held) for (const n of c.cur) {
+            if (h.wide && h.wide === n.wide && (n.f - h.f) * (n.x - h.x) * sgn(hand) <= 0) add("", 200);
             if (h.f === n.f && h.x !== n.x) add("", 25 * Math.min(1, h.e - sc.s));
             else if (h.f !== n.f && h.x !== n.x) {
               const { k, d } = reach(hand, h, n), s = S2[k], over = Math.max((h.f === 1 || n.f === 1 ? s[0] : 0) - d, d - s[5], 0);
@@ -1265,7 +1267,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     const gap = Math.max(0.07, Math.min(0.12, 0.2 * 60 / bpm));
     const stay = (ns) => {
       const z = ns.at(-1).s, es = ns.map((n) => n.e - z);
-      return Math.min(...es) > Math.max(...es) / 2;
+      return Math.min(...es) > Math.min(0.25, Math.max(...es) / 2);
     };
     const mark = (ns, up) => {
       const roll2 = { s: ns[0].s, z: ns.at(-1).s, up };
@@ -1296,6 +1298,10 @@ body.playing { overflow: hidden; background: var(--pet) }
     for (const a of found) for (const b of found) {
       const d = b[0].s - a.at(-1).s;
       if (a[0].h !== b[0].h && a.up === b.up && a[0].roll !== b[0].roll && d > 0.031 && d <= gap && (b[0].p - a.at(-1).p) * (a.up ? 1 : -1) > 0 && stay([...a, ...b])) mark([...a, ...b], a.up);
+    }
+    for (const n of notes) if (n.roll && n.q) {
+      const q = n.q + (n.s - n.roll.s) * bpm / 60, f = notes.find((m) => m.roll === n.roll && m.s < n.s && Math.abs(m.q - q) < 0.05);
+      if (f) n.q = f.q;
     }
     return notes;
   }
@@ -1353,12 +1359,13 @@ body.playing { overflow: hidden; background: var(--pet) }
     spell(song2.notes);
     findRolls(song2.notes, song2.bpm);
     for (const r of new Set(song2.notes.map((n) => n.roll).filter(Boolean))) {
-      const all = song2.notes.filter((n) => n.roll === r), q = Math.max(...all.map((n) => n.q || 0));
       for (const h of song2.hands) {
-        const c = all.filter((n) => n.h === h), one = canGrip(c.map((n) => n.p), h, size);
-        for (const n of c) {
-          if (one) n.g = r.s;
-          if (q) n.q = q;
+        const c = song2.notes.filter((n) => n.roll === r && n.h === h).sort((a, b) => a.p - b.p), one = canGrip(c.map((n) => n.p), h, size);
+        for (const n of c) if (one) n.g = r.s;
+        else if (c.length < 6) n.wide = r;
+        if (c[0]?.wide) {
+          c[0].edge = h === "L" ? 5 : 1;
+          c.at(-1).edge = h === "L" ? 1 : 5;
         }
       }
     }
@@ -1375,12 +1382,12 @@ body.playing { overflow: hidden; background: var(--pet) }
       const ns = song2.notes.filter((n) => n.h === h).map((n) => n.g == null ? n : { ...n, s: n.g });
       const f = fingerHand(ns, h, { size }), alt = fingerHand(ns.map((n) => ({ ...n, lock: 0 })), h, { size, model: "tempo" }), sc = schoolThumbs(ns, h);
       ns.forEach((n, i) => Object.assign(song2.notes[n.i], { f: f[i], f2: alt[i], school: sc[i] || 0 }));
-      song2.pos[h] = positions(ns, f, h, size).map((p) => ({ ...p, h, notes: p.idx.map((i) => ns[i].i) }));
+      song2.pos[h] = positions(ns.map((n) => n.wide ? { ...n, s: n.wide.s } : n), f, h, size).map((p) => ({ ...p, h, notes: p.idx.map((i) => ns[i].i) }));
       song2.pos[h].forEach((p, k) => p.notes.forEach((i) => {
         song2.notes[i].pos = k;
       }));
       song2.pos[h].forEach((p) => {
-        for (const i of p.notes) song2.notes[i].head = Math.abs((song2.notes[i].g ?? song2.notes[i].s) - p.s) < 0.031;
+        for (const i of p.notes) song2.notes[i].head = Math.abs((song2.notes[i].g ?? song2.notes[i].wide?.s ?? song2.notes[i].s) - p.s) < 0.031;
       });
     }
     song2.sections = sections(song2);
@@ -1420,7 +1427,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     const n = song2.notes[i], P2 = song2.pos[n.h][n.pos], nm = noteName(n.p, names, n.acc), out = [];
     if (n.mine) out.push(`Finger ${n.f} hast du selbst festgelegt.`);
     else if (n.printed) out.push(`Finger ${n.f} steht so in den Noten.`);
-    if (n.roll) out.push(`Gerollter Akkord: Die Töne kommen schnell nacheinander, von ${n.roll.up ? "unten nach oben" : "oben nach unten"}, und alle Tasten bleiben liegen.`);
+    if (n.roll) out.push(`Gerollter Akkord: Die Töne kommen schnell nacheinander, von ${n.roll.up ? "unten nach oben" : "oben nach unten"}${n.wide ? ". Er ist weiter als deine Hand. Lass die ersten Töne los, wenn du sie brauchst, und halte den Klang mit dem Pedal." : ", und alle Tasten bleiben liegen."}`);
     const mv = P2.move;
     if (n.head && mv) {
       const rest = P2.notes.length, dir = mv.dir > 0 ? "nach rechts" : "nach links";
@@ -3587,7 +3594,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Letzte 7 Tage</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i class="${m < GOAL ? "low" : ""}" style="height:${m ? Math.max(6, m / max * 96) : 0}px"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag, blass unter ${GOAL}. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 01.01.2027, 10:12 (273988a)</footer>`;
+  <footer class="wrap ver">Version 01.01.2027, 10:30 (366c34c)</footer>`;
   }
   function pfad() {
     if (V2.arg === "quellen") return sources();

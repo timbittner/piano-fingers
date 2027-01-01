@@ -198,7 +198,7 @@ function search(notes, hand, opt, hint) {
   let layer = [{ cost: 0, cur: [], p2: null, held: [], prev: null }]
   const BEAM = 60
   sl.forEach((sc, si) => {
-    const keys = sc.idx.map(i => ({ i, x: keyPos(notes[i].p), b: isBlack(notes[i].p), e: notes[i].e, lock: notes[i].lock || 0 }))
+    const keys = sc.idx.map(i => ({ i, x: keyPos(notes[i].p), b: isBlack(notes[i].p), e: notes[i].e, lock: notes[i].lock || 0, wide: notes[i].wide, edge: notes[i].edge }))
     const inner = []
     for (const strict of [true, false]) {
       for (const c of COMBOS[keys.length]) {
@@ -208,6 +208,7 @@ function search(notes, hand, opt, hint) {
         let cost = strict ? 0 : 500, ok = true
         const add = (_, v) => { cost += v }
         if (!strict) for (const n of cur) if (n.lock && n.lock !== n.f) cost += 300
+        for (const n of cur) if (n.edge && n.edge !== n.f) cost += 30
         if (hint) for (const n of cur) if (hint[n.i] && hint[n.i] !== n.f) cost += W.pattern
         if (opt.thumbs) for (const n of cur) { const t = opt.thumbs[n.i]; if (t && (t === 1) !== (n.f === 1)) cost += W.school }
         for (let a = 0; a < cur.length && ok; a++) for (let b = a + 1; b < cur.length; b++) {
@@ -230,6 +231,8 @@ function search(notes, hand, opt, hint) {
         let cost = st.cost + c.cost
         const add = (_, v) => { cost += v }
         for (const h of held) for (const n of c.cur) {
+          // Auch ein weiter gerollter Akkord wird der Reihe nach gespielt, nie mit demselben Finger zweimal
+          if (h.wide && h.wide === n.wide && (n.f - h.f) * (n.x - h.x) * sgn(hand) <= 0) add('', 200)
           if (h.f === n.f && h.x !== n.x) add('', 25 * Math.min(1, h.e - sc.s))
           else if (h.f !== n.f && h.x !== n.x) {
             const { k, d } = reach(hand, h, n), s = S[k], over = Math.max((h.f === 1 || n.f === 1 ? s[0] : 0) - d, d - s[5], 0)

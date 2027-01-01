@@ -231,12 +231,12 @@ function arpeggios(ns, s) {
   }
   return late
 }
-/** Findet gerollte Akkorde an den Zeiten: dicht nacheinander, nur aufwärts oder nur abwärts, und alle Töne bleiben liegen.
+/** Findet gerollte Akkorde an den Zeiten: dicht nacheinander, nur aufwärts oder nur abwärts, und alle Töne bleiben noch zusammen liegen.
  *  Ein Lauf ist das nicht, da endet jeder Ton mit dem nächsten. notes nach Beginn sortiert, bpm in Vierteln.
  *  Jeder Ton eines Akkords bekommt dasselbe roll: s = Beginn, z = letzter Anschlag, up = aufwärts. */
 export function findRolls(notes, bpm) {
   const gap = Math.max(0.07, Math.min(0.12, 0.2 * 60 / bpm)) // Sechzehntel sind immer weiter auseinander
-  const stay = ns => { const z = ns.at(-1).s, es = ns.map(n => n.e - z); return Math.min(...es) > Math.max(...es) / 2 }
+  const stay = ns => { const z = ns.at(-1).s, es = ns.map(n => n.e - z); return Math.min(...es) > Math.min(0.25, Math.max(...es) / 2) }
   const mark = (ns, up) => { const roll = { s: ns[0].s, z: ns.at(-1).s, up }; for (const n of ns) n.roll = roll; return ns }
   const chain = (hs, i, d) => {
     const c = [hs[i]]
@@ -261,6 +261,11 @@ export function findRolls(notes, bpm) {
   for (const a of found) for (const b of found) {
     const d = b[0].s - a.at(-1).s
     if (a[0].h !== b[0].h && a.up === b.up && a[0].roll !== b[0].roll && d > 0.031 && d <= gap && (b[0].p - a.at(-1).p) * (a.up ? 1 : -1) > 0 && stay([...a, ...b])) mark([...a, ...b], a.up)
+  }
+  // MIDI verkürzt jeden Ton um seine Verspätung. In den Noten ist er so lang wie der erste.
+  for (const n of notes) if (n.roll && n.q) {
+    const q = n.q + (n.s - n.roll.s) * bpm / 60, f = notes.find(m => m.roll === n.roll && m.s < n.s && Math.abs(m.q - q) < 0.05)
+    if (f) n.q = f.q
   }
   return notes
 }
@@ -317,10 +322,13 @@ export function prepare(raw, { size = 'M', user = {} } = {}) {
   song.hands = ['R', 'L'].filter(h => song.notes.some(n => n.h === h))
   spell(song.notes)
   findRolls(song.notes, song.bpm)
-  // Ein gerollter Akkord ist ein Griff, wenn die Hand ihn umfassen kann. g = Beginn des Griffs. In den Noten ist jeder Ton so lang wie der erste.
+  // Ein gerollter Akkord ist ein Griff, wenn die Hand ihn umfassen kann. g = Beginn des Griffs. Ist er weiter, öffnet sie sich beim Rollen, bleibt aber in einer Lage.
   for (const r of new Set(song.notes.map(n => n.roll).filter(Boolean))) {
-    const all = song.notes.filter(n => n.roll === r), q = Math.max(...all.map(n => n.q || 0))
-    for (const h of song.hands) { const c = all.filter(n => n.h === h), one = canGrip(c.map(n => n.p), h, size); for (const n of c) { if (one) n.g = r.s; if (q) n.q = q } }
+    for (const h of song.hands) { 
+      const c = song.notes.filter(n => n.roll === r && n.h === h).sort((a, b) => a.p - b.p), one = canGrip(c.map(n => n.p), h, size)
+      for (const n of c) if (one) n.g = r.s; else if (c.length < 6) n.wide = r
+      if (c[0]?.wide) { c[0].edge = h === 'L' ? 5 : 1; c.at(-1).edge = h === 'L' ? 1 : 5 } // außen kleiner Finger und Daumen, weiter reicht keine Hand
+    }
   }
   song.pos = {}
   song.notes.forEach((n, i) => { n.i = i; n.printed = n.lock || 0; if (user[i]) { n.lock = user[i]; n.mine = true } })
@@ -328,10 +336,10 @@ export function prepare(raw, { size = 'M', user = {} } = {}) {
     const ns = song.notes.filter(n => n.h === h).map(n => (n.g == null ? n : { ...n, s: n.g }))
     const f = fingerHand(ns, h, { size }), alt = fingerHand(ns.map(n => ({ ...n, lock: 0 })), h, { size, model: 'tempo' }), sc = schoolThumbs(ns, h)
     ns.forEach((n, i) => Object.assign(song.notes[n.i], { f: f[i], f2: alt[i], school: sc[i] || 0 }))
-    song.pos[h] = positions(ns, f, h, size).map(p => ({ ...p, h, notes: p.idx.map(i => ns[i].i) }))
+    song.pos[h] = positions(ns.map(n => (n.wide ? { ...n, s: n.wide.s } : n)), f, h, size).map(p => ({ ...p, h, notes: p.idx.map(i => ns[i].i) }))
     song.pos[h].forEach((p, k) => p.notes.forEach(i => { song.notes[i].pos = k }))
     // Anker: erste Scheibe jeder Lage
-    song.pos[h].forEach(p => { for (const i of p.notes) song.notes[i].head = Math.abs((song.notes[i].g ?? song.notes[i].s) - p.s) < 0.031 })
+    song.pos[h].forEach(p => { for (const i of p.notes) song.notes[i].head = Math.abs((song.notes[i].g ?? song.notes[i].wide?.s ?? song.notes[i].s) - p.s) < 0.031 })
   }
   song.sections = sections(song)
   const ps = song.notes.map(n => n.p)
@@ -368,7 +376,7 @@ export function why(song, i, names) {
   const n = song.notes[i], P = song.pos[n.h][n.pos], nm = noteName(n.p, names, n.acc), out = []
   if (n.mine) out.push(`Finger ${n.f} hast du selbst festgelegt.`)
   else if (n.printed) out.push(`Finger ${n.f} steht so in den Noten.`)
-  if (n.roll) out.push(`Gerollter Akkord: Die Töne kommen schnell nacheinander, von ${n.roll.up ? 'unten nach oben' : 'oben nach unten'}, und alle Tasten bleiben liegen.`)
+  if (n.roll) out.push(`Gerollter Akkord: Die Töne kommen schnell nacheinander, von ${n.roll.up ? 'unten nach oben' : 'oben nach unten'}${n.wide ? '. Er ist weiter als deine Hand. Lass die ersten Töne los, wenn du sie brauchst, und halte den Klang mit dem Pedal.' : ', und alle Tasten bleiben liegen.'}`)
   const mv = P.move
   if (n.head && mv) {
     const rest = P.notes.length, dir = mv.dir > 0 ? 'nach rechts' : 'nach links'
