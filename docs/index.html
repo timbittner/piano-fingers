@@ -3020,7 +3020,8 @@ body.playing { overflow: hidden; background: var(--pet) }
     const segAt = (h) => {
       const ps = song2.pos[h];
       if (!ps?.length) return null;
-      if (st.mode === "warten" && mine({ h })) {
+      const holds = () => !groups[gi]?.notes.some((n) => n.h === h) && song2.notes.some((n) => n.h === h && n.s <= tv + 0.02 && n.e > tv + 0.05 && inLoop(n));
+      if (st.mode === "warten" && mine({ h }) && (flow || !holds())) {
         for (let k2 = gi; k2 < (flow ? Math.min(gi + 1, groups.length) : groups.length); k2++) {
           const n = groups[k2].notes.find((q) => q.h === h);
           if (n) return n.pos;
@@ -3131,7 +3132,7 @@ body.playing { overflow: hidden; background: var(--pet) }
           cx.strokeStyle = "#fff";
           cx.stroke();
         }
-        if (held || act2 && y(n.s) < top + 30 && (st.aid === "voll" || st.aid === "lage" && n.head)) {
+        if (held || act2 && (st.aid === "voll" || st.aid === "lage" && n.head)) {
           const r = Math.min(w * 0.5, 15), cy = Math.max(y1 - r - 2, y1 - h / 2 - 2);
           cx.fillStyle = COL.ink;
           cx.font = `700 ${Math.max(13, Math.min(20, r * 1.35))}px Figtree, sans-serif`;
@@ -3610,7 +3611,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Letzte 7 Tage</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i class="${m < GOAL ? "low" : ""}" style="height:${m ? Math.max(6, m / max * 96) : 0}px"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag, blass unter ${GOAL}. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 01.01.2027, 10:50 (c060a3c)</footer>`;
+  <footer class="wrap ver">Version 01.01.2027, 20:56 (4a5a98b)</footer>`;
   }
   function pfad() {
     if (V2.arg === "quellen") return sources();

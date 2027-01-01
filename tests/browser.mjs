@@ -650,7 +650,20 @@ async function rolling() {
   ok(res[0] >= 18 && !res[1] && !res[2] && res[3], 'Gerollt im Tempo: alles getroffen', res.join())
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { rolling, arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
+// Ein langer Ton behält seine Zahl, solange er klingt, und im Warten bleibt die Hand so lange auf ihm liegen
+async function holding() {
+  const p = await page(); await p.evaluate(() => { const go = CanvasRenderingContext2D.prototype.fillText; window.__txt = []; CanvasRenderingContext2D.prototype.fillText = function (t, x, y) { window.__txt.push([t, x, y]); return go.apply(this, arguments) } })
+  // Menuett, Takt 5: Links liegt ein punktiertes A, rechts kommen fünf Töne. Danach wandert die linke Hand.
+  const open = async m => { await p.evaluate(() => { location.hash = '#stueck-menuett' }); await p.click('text=Ganz durchgehen'); await p.waitForSelector('.player'); await p.click('[data-sec="1"]'); await p.click(`[data-mode=${m}]`); await p.click('#pl-play') }
+  const look = () => p.evaluate(async () => { window.__txt.length = 0; await new Promise(r => setTimeout(r, 80)); const { song, bar, st, state } = window.__player, n = song.notes.find(n => n.h === 'L' && n.s > st.a - 0.02), q = bar(n); return { f: n.f, on: !!q && window.__txt.some(([t, x, y]) => t === n.f && Math.abs(x - q.x - q.w / 2) < 1 && y > q.y && y < q.y + q.h), hand: state.segAt('L') - n.pos, gi: state.gi, past: state.t - n.s } })
+  const grip = async () => { await p.evaluate(() => { const s = window.__player.state; for (const n of s.groups[s.gi].notes) { key(n.p); key(n.p, false) } }); await p.waitForTimeout(900) }
+  await open('warten'); await p.waitForTimeout(1300); let a = await look(); ok(a.on && a.hand === 0 && a.gi === 0, 'Vor dem Anschlag steht die Zahl im Balken', JSON.stringify(a))
+  for (let i = 1; i < 5; i++) { await grip(); a = await look(); ok(a.gi === i && a.past > 0.3 && a.on && a.hand === 0, `Ton ${i + 1} rechts: Der liegende Basston behält Zahl und Hand`, JSON.stringify(a)) }
+  await grip(); a = await look(); ok(a.gi === 5 && a.hand === 1, 'Ist die Hand wieder dran, liegt sie auf dem nächsten Griff', JSON.stringify(a))
+  for (const m of ['tempo', 'hoeren']) { await p.click('[data-p=exit]'); await open(m); await p.waitForFunction(() => window.__player.state.t > window.__player.st.a + 0.9); a = await look(); ok(a.past > 0.8 && a.on, `Die Zahl bleibt auch im Modus ${m}`, JSON.stringify(a)) }
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { holding, rolling, arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])

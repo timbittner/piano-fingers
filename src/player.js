@@ -727,7 +727,9 @@ export function openPlayer(root, song, o) {
   const segAt = h => {
     const ps = song.pos[h]
     if (!ps?.length) return null
-    if (st.mode === 'warten' && mine({ h })) {
+    // Klingt noch ein Ton dieser Hand, bleibt sie darauf liegen, bis sie wieder dran ist
+    const holds = () => !groups[gi]?.notes.some(n => n.h === h) && song.notes.some(n => n.h === h && n.s <= tv + 0.02 && n.e > tv + 0.05 && inLoop(n))
+    if (st.mode === 'warten' && mine({ h }) && (flow || !holds())) {
       // Im Strom liegt nur die Hand schon auf ihrem nächsten Griff, die gleich dran ist. Die andere hält noch ihren Akkord.
       for (let k = gi; k < (flow ? Math.min(gi + 1, groups.length) : groups.length); k++) { const n = groups[k].notes.find(q => q.h === h); if (n) return n.pos }
       if (!flow) return ps.length - 1
@@ -795,7 +797,7 @@ export function openPlayer(root, song, o) {
       if (run?.hit.has(n.i) && st.mode === 'tempo') { cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke() }
       if (run?.miss.has(n.i)) { cx.lineWidth = 3; cx.strokeStyle = run.why.has(n.i) ? COL.off : COL.wrong; cx.stroke() }
       if (held) { cx.globalAlpha = 1; cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke() }
-      if (held || act && y(n.s) < top + 30 && (st.aid === 'voll' || (st.aid === 'lage' && n.head))) {
+      if (held || act && (st.aid === 'voll' || (st.aid === 'lage' && n.head))) {
         const r = Math.min(w * 0.5, 15), cy = Math.max(y1 - r - 2, y1 - h / 2 - 2)
         cx.fillStyle = COL.ink; cx.font = `700 ${Math.max(13, Math.min(20, r * 1.35))}px Figtree, sans-serif`; cx.fillText(held ? pick.f : n.f, k.c, h > 2 * r ? cy : y1 - h / 2)
         // Strich unter der Zahl: selbst festgelegt
