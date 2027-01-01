@@ -1,7 +1,7 @@
 // Endlosmodus: Akkordfolgen in festen Handmustern, Runde für Runde angehängt.
 // Eine Runde sind vier Takte. Runden mit gleicher Tonart, Akkordfolge und gleichem Muster sind eine Schleife.
 import { positions, isBlack } from './fingering.js'
-import { noteName } from './music.js'
+import { noteName, ROLL } from './music.js'
 
 const BPM = 100, Q = 60 / BPM, BAR = 4 * Q // Bei 100 ist die Prozentzahl des Spielers zugleich das Tempo
 const LEAD = 3.5 // so viele Sekunden vor dem Ende steht die nächste Runde fest, etwas mehr als die Vorschau im Spieler
@@ -16,7 +16,7 @@ export const PROGS = [[IV, V, iii, vi], [I, V, vi, IV], [I, vi, IV, V], [ii, V, 
 /** Erste und sechste Stufe gehören auch zu beiden Nachbartonarten. Nur nach ihnen wechselt die Tonart. */
 export const pivot = prog => [I, vi].includes(PROGS[prog][3])
 const SCALE = [0, 2, 4, 5, 7, 9, 11]
-// Muster: je Hand ein Takt in Achteln. 0 1 2 sind die Töne des Griffs von unten nach oben, o die oberen beiden, x alle drei, n der Nachbarton neben dem kleinen Finger, - hält weiter, ein Punkt ist Pause.
+// Muster: je Hand ein Takt in Achteln. 0 1 2 sind die Töne des Griffs von unten nach oben, o die oberen beiden, x alle drei, r alle drei gerollt, n der Nachbarton neben dem kleinen Finger, - hält weiter, ein Punkt ist Pause.
 export const TEX = [
   { n: 'Harfe', L: 'x-------', R: '01210121' },
   { n: 'Alberti-Bass', L: '02120212', R: 'x-------' },
@@ -30,11 +30,13 @@ export const TEX = [
   { n: 'Wechselschlag', L: 'x-..x-..', R: '..x-..x-' },
   { n: 'Puls', L: 'x-------', R: 'x-x-x-x-' },
   { n: 'Um-pa', L: '0-o-0-o-', R: 'x---x---' },
+  { n: 'Links gerollt', L: 'r-------', R: '2-1-0-1-' },
+  { n: 'Gerollt', L: 'r---r---', R: 'r---r---' },
 ]
-/** Die Anschläge eines Musters: at = Schlag im Takt, q = Länge in Schlägen, vs = welche Töne des Griffs. */
-export const beats = t => [...t].flatMap((c, i) => (c === '-' || c === '.' ? [] : [{ at: i / 2, q: (/^-*/.exec(t.slice(i + 1))[0].length + 1) / 2, vs: { x: [0, 1, 2], o: [1, 2], n: [3] }[c] || [+c] }]))
+/** Die Anschläge eines Musters: at = Schlag im Takt, q = Länge in Schlägen, vs = welche Töne des Griffs, late = so viel später kommt jeder nächste. */
+export const beats = t => [...t].flatMap((c, i) => (c === '-' || c === '.' ? [] : [{ at: i / 2, q: (/^-*/.exec(t.slice(i + 1))[0].length + 1) / 2, vs: { x: [0, 1, 2], r: [0, 1, 2], o: [1, 2], n: [3] }[c] || [+c], late: c === 'r' ? ROLL : 0 }]))
 /** Einzeltöne, Akkorde oder beides? */
-export const sort = t => (/[012n]/.test(t) ? (/[xo]/.test(t) ? 'mix' : 'note') : 'chord')
+export const sort = t => (/[012n]/.test(t) ? (/[xor]/.test(t) ? 'mix' : 'note') : 'chord')
 // Was sich oben im Spieler wählen lässt. Auto: erst links, dann rechts, dann beide, und wackelt es, nimmt die App eine Hand ab.
 export const HANDS = [['auto', 'Auto'], ['L', 'Links'], ['B', 'Beide'], ['R', 'Rechts']]
 export const KINDS = [['note', 'Einzeltöne'], ['chord', 'Akkorde'], ['mix', 'Gemischt']]
@@ -93,7 +95,7 @@ export function createStream({ size = 'M', hand, kind, rnd = Math.random } = {})
       for (const h of song.hands) {
         // ring: so lange klingt der Ton, wenn die App ihn spielt. Einzeltöne klingen bis zum Taktende, als läge das Pedal, nur der Nachbarton nicht, der riebe sich.
         const g = grip(c, h, r.key)
-        for (const { at, q, vs } of beats(tex[h])) for (const v of vs) { const e = s + (at + q * 0.95) * Q; fresh.push({ ...g[v], bar: i, s: s + at * Q, e, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app(r, h), ring: vs.length > 1 || v === 3 ? e : s + 0.97 * BAR }) }
+        for (const { at, q, vs, late } of beats(tex[h])) for (const v of vs) { const e = s + (at + q * 0.95) * Q, on = s + at * Q, roll = late && (v ? fresh.at(-1).roll : { s: on, z: on + 2 * late, up: true }); fresh.push({ ...g[v], ...(roll && { roll, g: on }), bar: i, s: on + v * late, e, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app(r, h), ring: vs.length > 1 || v === 3 ? e : s + 0.97 * BAR }) }
       }
     })
     fresh.sort((x, y) => x.s - y.s || x.p - y.p).forEach((n, i) => { n.i = r.first + i })
@@ -106,7 +108,7 @@ export function createStream({ size = 'M', hand, kind, rnd = Math.random } = {})
         const bars = new Set(p.idx.map(i => ns[i].bar)), mine = fresh.filter(n => n.h === h && bars.has(n.bar)), s = mine[0]?.s
         if (!mine.length) continue
         const at = song.pos[h].push({ ...p, h, app: app(r, h), notes: mine.map(n => n.i), s, e: Math.max(...mine.map(n => n.e)), move: bars.has(-1) ? null : p.move }) - 1
-        for (const n of mine) Object.assign(n, { pos: at, head: n.s - s < 0.031 })
+        for (const n of mine) Object.assign(n, { pos: at, head: (n.g ?? n.s) - s < 0.031 })
       }
     }
     song.sections.push({ a, b: r.b, from: r.bar, to: r.bar + 3 }); song.end = r.b

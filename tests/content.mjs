@@ -5,6 +5,7 @@ import { fromShort, prepare, parsePitch, parseLine, spell, noteName, barSpan, ba
 import { pages, pulse } from '../src/player.js'
 import { createStream, lay, beats, sort, KEYS, PROGS, TEX, HANDS, KINDS } from '../src/stream.js'
 let bad = 0
+const hit = n => n.roll?.s ?? n.s // Anschlag, ein gerollter Akkord zählt ab seinem ersten Ton
 const fail = m => { bad++; console.log('FEHLER', m) }
 const check = (id, d) => {
   for (const k of ['r', 'l']) if (d[k]) {
@@ -29,7 +30,7 @@ function sheet(id, s) {
   if (ones.length !== s.bars.length - s.pick || ones.some((x, i) => Math.abs(x - s.bars[i + s.pick]) > 1e-6)) fail(`${id}: Metronom betont nicht den Taktanfang`)
   // Notenseiten: lückenlos, keine leer, kein Kopf klebt am nächsten. Umgeblättert wird am Takt, nur am Telefon auch mitten darin.
   for (const W of [1366, 1180, 820, 390]) {
-    const ps = pages(s, 0, s.end, W), on = [...new Set(s.notes.map(n => n.s))], same = (a, b) => Math.abs(a - b) < 1e-6
+    const ps = pages(s, 0, s.end, W), on = [...new Set(s.notes.map(hit))], same = (a, b) => Math.abs(a - b) < 1e-6
     if (!same(ps.at(-1).b, s.end) || ps.some((p, i) => !same(p.a, ps[i - 1]?.b ?? 0))) fail(`${id}: Lücke zwischen Notenseiten bei ${W} px`)
     ps.forEach((p, i) => {
       const at = on.filter(x => x > p.a - 0.02 && x < p.b - 0.02), gap = Math.min(...at.slice(1).map((x, k) => x - at[k]).filter(g => g > 0.09))
@@ -44,6 +45,13 @@ for (const l of LESSONS) {
   for (const q of l.z || []) for (const t of q.seq.split(' ')) parsePitch(t.split('/')[0])
   if (l.song && !SONGS.find(s => s.id === l.song)) fail('Stück fehlt ' + l.song)
 }
+// Gerollt wird nur, wo eine Schlange steht, und immer von unten nach oben. Jede Dezime der Lektion ist weiter als eine mittlere Hand und bleibt doch eine Lage.
+for (const [id, d] of [...LESSONS.flatMap(l => (l.d || []).map((d, i) => [l.id + '.' + i, d])), ...SONGS.map(d => [d.id, d])]) {
+  const s = prepare(fromShort(d)), rolls = [...new Set(s.notes.map(n => n.roll).filter(Boolean))], want = ((d.r || '') + (d.l || '')).split('~[').length - 1
+  if (rolls.length !== want || rolls.some(r => !r.up)) fail(`${id}: ${rolls.length} gerollte Akkorde statt ${want}`)
+  for (const r of rolls) { const ns = s.notes.filter(n => n.roll === r); if (ns.length !== 3 || new Set(ns.map(n => n.pos)).size > 1 || ns.some(n => !!n.wide !== ns[2].p - ns[0].p > 12)) fail(`${id}: gerollter Akkord ${ns.map(n => n.p)} liegt nicht in einer Lage`) }
+}
+for (const t of ['L', 'R']) if (!TEX.some(x => x[t].includes('r') && sort(x[t]) === 'chord')) fail(`Endlos: Kein gerolltes Muster für ${t}`)
 // Umkehrungen: Derselbe Griff hat im Bild und in jeder Übung dieselben Finger
 { const seen = {}
   for (const id of ['ur', 'ul', 'a2']) { const l = LESSONS.find(x => x.id === id)
@@ -107,7 +115,7 @@ function pupil(name, play, x = 1, many = 60, wish = {}, top = 0.6, slow = 0) {
         if (got.some(n => n.app !== (r.role !== 'B' && r.role !== h))) fail(`${at}: ${h} spielt der Falsche`)
         if (got.length !== beats(TEX[r.tex][h]).reduce((x, b) => x + b.vs.length, 0)) fail(`${at}: ${h} hat ${got.length} Töne im Takt`)
         // Jeder Ton ist zu Ende, bevor dieselbe Hand wieder anschlägt
-        if (got.some(n => got.some(m => m.s > n.s + 0.02 && m.s < n.e)) || got.some(n => n.e > a + 2.4)) fail(`${at}: ${h} hält zu lange`)
+        if (got.some(n => got.some(m => hit(m) > hit(n) + 0.02 && hit(m) < n.e)) || got.some(n => n.e > a + 2.4)) fail(`${at}: ${h} hält zu lange`)
       }
       if (Math.max(...hand('L').map(n => n.p)) >= Math.min(...hand('R').map(n => n.p))) fail(`${at}: Hände überkreuzen sich`)
       const before = i ? lay(r.key, r.prog)[i - 1] : p && lay(p.key, p.prog)[3]
@@ -151,7 +159,7 @@ for (const [weak, seq] of [['L', /^LRBLB$/], ['R', /^LRBRB$/]]) roles(pupil(`${w
   st.next(1e9, () => ({ acc: 1, L: 1, R: 1 })); if (snap() === before || st.back(end.b - 1) !== end || snap() !== before || st.at(end.a + 1) !== end) fail('Endlos: Runde zurückgenommen, aber es bleibt etwas übrig')
   if (st.next(end.b - 5, () => 0) !== null) fail('Endlos: Die nächste Runde steht zu früh fest') }
 // Muster: acht Achtel, jede Hand greift den ganzen Akkord, und zu jeder Einstellung gibt es Abwechslung
-for (const t of TEX) for (const h of ['L', 'R']) if (!/^[012nxo.-]{8}$/.test(t[h]) || !/^[^-]/.test(t[h]) || ![0, 1, 2].every(v => beats(t[h]).some(b => b.vs.includes(v)))) fail(`Endlos: Muster ${t.n} ${h} ist kaputt`)
+for (const t of TEX) for (const h of ['L', 'R']) if (!/^[012nxor.-]{8}$/.test(t[h]) || !/^[^-]/.test(t[h]) || ![0, 1, 2].every(v => beats(t[h]).some(b => b.vs.includes(v)))) fail(`Endlos: Muster ${t.n} ${h} ist kaputt`)
 if (beats('0-o-x--.').map(b => [b.at, b.q, b.vs.join('')].join()).join(' ') !== '0,1,0 1,1,12 2,1.5,012') fail('Endlos: Muster falsch gelesen')
 // Gewählte Hände und Töne gelten vom ersten Takt an, die andere Hand spielt die App. Wackelt es, nimmt sie nur im Automatischen eine Hand ab.
 for (const [hand] of HANDS) for (const [kind] of KINDS) for (const [q, many] of [[1, 60], [0.3, 30]]) {
@@ -160,7 +168,7 @@ for (const [hand] of HANDS) for (const [kind] of KINDS) for (const [q, many] of 
   const kinds = new Set(rounds.flatMap(r => ['L', 'R'].filter(h => hand === 'auto' || hand === 'B' || hand === h).map(h => sort(TEX[r.tex][h]))))
   if (kind !== 'mix' ? kinds.size !== 1 || !kinds.has(kind) : !kinds.has('note') || !kinds.has('chord')) fail(`${at}: spielt ${[...kinds].join(' und ')}`)
   // Einzeltöne kommen wirklich einzeln, Akkorde zu dritt
-  const own = song.notes.filter(n => !n.app), same = n => own.filter(m => m.h === n.h && Math.abs(m.s - n.s) < 0.01).length
+  const own = song.notes.filter(n => !n.app), same = n => own.filter(m => m.h === n.h && Math.abs(hit(m) - hit(n)) < 0.01).length
   if (kind !== 'mix' && hand !== 'auto' && own.slice(0, 400).some(n => same(n) !== (kind === 'note' ? 1 : 3))) fail(`${at}: Griffe haben die falsche Größe`)
   if (q === 1 && had.size < 3) fail(`${at}: nur ${had.size} Muster`)
 }

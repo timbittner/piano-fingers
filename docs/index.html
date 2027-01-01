@@ -356,6 +356,20 @@ body.playing { overflow: hidden; background: var(--pet) }
         d: [{ t: "Gebrochen", r: "c4/1 c5/5 d4/1 d5/5 | e4/1 e5/5 d4/1 d5/5 | c4/1 c5/5:3", bpm: 72 }]
       },
       {
+        id: "w4",
+        title: "Gerollter Akkord",
+        fig: { hand: "L", keys: "g4 c4 - - e3" },
+        text: ["Steht eine Schlange vor dem Akkord, rollst du ihn: Die Töne kommen kurz nacheinander von unten nach oben und klingen zusammen weiter. Der unterste kommt genau auf den Schlag. Bei den fallenden Balken zeigt ein Pfeil den Weg.", "So spielst du auch Griffe, die weiter sind als deine Hand. Von E bis G sind es zehn Tasten, eine Dezime. Die Hand öffnet sich nicht mit Gewalt, sie wandert: Ist der Daumen dran, hat der kleine Finger seine Taste schon losgelassen. Den Klang hält das Pedal.", "Für die Mitte gilt dasselbe wie bei den Umkehrungen. Liegt die größere Lücke neben dem kleinen Finger, nimmst du die 2, wie bei E-C-G. Liegt sie neben dem Daumen, nimmst du die 3, wie bei D-A-F."],
+        tip: "Tritt das Pedal, während der unterste Ton klingt, und wechsle es beim nächsten Akkord. Drehe den Unterarm wie an einem Türknauf, dann rollt es fast von allein.",
+        d: [
+          { t: "Dreiklang rollen, rechts und links", r: "c4/1 e4/3 g4/5 - | ~[c4/1 e4/3 g4/5]:4 | -:4 | -:4 | ~[f4/1 a4/3 c5/5]:4 | -:4", l: "-:4 | -:4 | c3/5 e3/3 g3/1 - | ~[c3/5 e3/3 g3/1]:4 | -:4 | ~[f2/5 a2/3 c3/1]:4", bpm: 60 },
+          { t: "Dezime links: die Hand wandert", l: "e3/5 c4/2 g4/1 - | ~[e3/5 c4/2 g4/1]:4 | e3/5 c4/2 g4/1 - | ~[e3/5 c4/2 g4/1]:4", bpm: 60 },
+          { t: "Von Dezime zu Dezime", l: "~[d3/5 a3/3 f4/1]:2 -:2 | ~[e3/5 c4/2 g4/1]:2 -:2 | ~[f3/5 c4/3 a4/1]:2 -:2 | ~[e3/5 c4/2 g4/1]:2 -:2 | ~[d3/5 a3/3 f4/1]:4", bpm: 60 },
+          { t: "Mit Melodie", r: "d5/2:2 f5/4:2 | e5/3:2 c5/1:2 | c5/1 d5/2 f5/4:2 | e5/3:4", l: "~[d3/5 a3/3 f4/1]:4 | ~[e3/5 c4/2 g4/1]:4 | ~[f3/5 c4/3 a4/1]:4 | ~[c3/5 g3/3 e4/1]:4", bpm: 60 }
+        ],
+        z: [{ q: "Linke Hand, gerollt: F-C-A. Welcher Finger nimmt das C?", hand: "L", seq: "f3/5 c4/? a4/1", a: 3, w: "Die größere Lücke liegt neben dem Daumen, zwischen C und A. Die 3 steht weiter vom Daumen weg als die 2 und macht den Weg kürzer." }]
+      },
+      {
         id: "w3",
         title: "Ton wiederholen",
         fig: { hand: "R", keys: "g4 - - - -" },
@@ -1022,6 +1036,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     const same = song2.notes.find((n) => n.p % 12 === p % 12), lean = Math.sign(song2.notes.reduce((s, n) => s + n.acc, 0));
     return noteName(p, names, same ? same.acc : isBlack(p) && lean ? lean : void 0);
   }
+  var ROLL = 0.066;
   var STEP = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, h: 11 };
   function parsePitch(t) {
     const m = /^([a-h])(#|b)?(-?\d)$/.exec(t);
@@ -1031,12 +1046,12 @@ body.playing { overflow: hidden; background: var(--pet) }
   function parseLine(src, hand, spb, def = 1) {
     const out = [];
     let t = 0;
-    for (const tok of src.match(/\[[^\]]+\](?::[\d.]+)?|[^\s|]+/g) || []) {
-      const [, body, dur] = /^(\[[^\]]+\]|[^:]+)(?::([\d.]+))?$/.exec(tok);
-      const d = dur ? +dur : def;
-      if (body !== "-") for (const n of body.replace(/[[\]]/g, "").split(/\s+/)) {
+    for (const tok of src.match(/~?\[[^\]]+\](?::[\d.]+)?|[^\s|]+/g) || []) {
+      const [, body, dur] = /^(~?\[[^\]]+\]|[^:]+)(?::([\d.]+))?$/.exec(tok);
+      const d = dur ? +dur : def, late = body[0] === "~" ? ROLL : 0;
+      if (body !== "-") for (const [i, n] of body.replace(/[~[\]]/g, "").split(/\s+/).entries()) {
         const [k, f] = n.split("/");
-        out.push({ p: parsePitch(k), s: t * spb, e: (t + d) * spb - 0.01, h: hand, q: d, ...f ? { lock: +f } : {} });
+        out.push({ p: parsePitch(k), s: t * spb + i * late, e: (t + d) * spb - 0.01, h: hand, q: d, ...f ? { lock: +f } : {} });
       }
       t += d;
     }
@@ -1250,7 +1265,6 @@ body.playing { overflow: hidden; background: var(--pet) }
     const title = doc.querySelector("work-title, movement-title")?.textContent || "";
     return { title, by: doc.querySelector('creator[type="composer"]')?.textContent || "", tracks: tracks.map((x, i) => ({ name: x.name, notes: notes[i] })), bars, meter, bpm: Math.round(bpm0), beat: 60 / bpm0, end: t, pick: barLen[0] < meter - 0.01 ? 1 : 0 };
   }
-  var ROLL = 0.066;
   function arpeggios(ns, s) {
     const by = /* @__PURE__ */ new Map(), late = /* @__PURE__ */ new Map();
     for (const n of ns) {
@@ -1759,10 +1773,12 @@ body.playing { overflow: hidden; background: var(--pet) }
     { n: "Choral", L: "x---x---", R: "x---x---" },
     { n: "Wechselschlag", L: "x-..x-..", R: "..x-..x-" },
     { n: "Puls", L: "x-------", R: "x-x-x-x-" },
-    { n: "Um-pa", L: "0-o-0-o-", R: "x---x---" }
+    { n: "Um-pa", L: "0-o-0-o-", R: "x---x---" },
+    { n: "Links gerollt", L: "r-------", R: "2-1-0-1-" },
+    { n: "Gerollt", L: "r---r---", R: "r---r---" }
   ];
-  var beats = (t) => [...t].flatMap((c, i) => c === "-" || c === "." ? [] : [{ at: i / 2, q: (/^-*/.exec(t.slice(i + 1))[0].length + 1) / 2, vs: { x: [0, 1, 2], o: [1, 2], n: [3] }[c] || [+c] }]);
-  var sort = (t) => /[012n]/.test(t) ? /[xo]/.test(t) ? "mix" : "note" : "chord";
+  var beats = (t) => [...t].flatMap((c, i) => c === "-" || c === "." ? [] : [{ at: i / 2, q: (/^-*/.exec(t.slice(i + 1))[0].length + 1) / 2, vs: { x: [0, 1, 2], r: [0, 1, 2], o: [1, 2], n: [3] }[c] || [+c], late: c === "r" ? ROLL : 0 }]);
+  var sort = (t) => /[012n]/.test(t) ? /[xor]/.test(t) ? "mix" : "note" : "chord";
   var HANDS = [["auto", "Auto"], ["L", "Links"], ["B", "Beide"], ["R", "Rechts"]];
   var KINDS = [["note", "Einzeltöne"], ["chord", "Akkorde"], ["mix", "Gemischt"]];
   var GRIP = { L: [[5, 3, 1], [5, 3, 1], [5, 2, 1]], R: [[1, 3, 5], [1, 2, 5], [1, 3, 5]] };
@@ -1814,9 +1830,9 @@ body.playing { overflow: hidden; background: var(--pet) }
         song2.chords.push({ p: root, acc: isBlack(root) ? k.acc : 0, min });
         for (const h of song2.hands) {
           const g = grip(c, h, r.key);
-          for (const { at: at2, q, vs } of beats(tex[h])) for (const v of vs) {
-            const e = s + (at2 + q * 0.95) * Q;
-            fresh2.push({ ...g[v], bar: i, s: s + at2 * Q, e, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app2(r, h), ring: vs.length > 1 || v === 3 ? e : s + 0.97 * BAR });
+          for (const { at: at2, q, vs, late } of beats(tex[h])) for (const v of vs) {
+            const e = s + (at2 + q * 0.95) * Q, on = s + at2 * Q, roll2 = late && (v ? fresh2.at(-1).roll : { s: on, z: on + 2 * late, up: true });
+            fresh2.push({ ...g[v], ...roll2 && { roll: roll2, g: on }, bar: i, s: on + v * late, e, q, acc: isBlack(g[v].p) ? k.acc : 0, app: app2(r, h), ring: vs.length > 1 || v === 3 ? e : s + 0.97 * BAR });
           }
         }
       });
@@ -1831,7 +1847,7 @@ body.playing { overflow: hidden; background: var(--pet) }
           const bars = new Set(p.idx.map((i) => ns[i].bar)), mine = fresh2.filter((n) => n.h === h && bars.has(n.bar)), s = mine[0]?.s;
           if (!mine.length) continue;
           const at2 = song2.pos[h].push({ ...p, h, app: app2(r, h), notes: mine.map((n) => n.i), s, e: Math.max(...mine.map((n) => n.e)), move: bars.has(-1) ? null : p.move }) - 1;
-          for (const n of mine) Object.assign(n, { pos: at2, head: n.s - s < 0.031 });
+          for (const n of mine) Object.assign(n, { pos: at2, head: (n.g ?? n.s) - s < 0.031 });
         }
       }
       song2.sections.push({ a, b: r.b, from: r.bar, to: r.bar + 3 });
@@ -3594,7 +3610,7 @@ body.playing { overflow: hidden; background: var(--pet) }
     <li><div><b>Zum Weiterspielen</b></div><button class="row" data-a="endlos"><span><b>Endlos</b><small>Akkordfolgen ohne Schluss. Hände, Töne und Warten stellst du oben ein.</small></span>${icon("play")}</button></li></ol></div>
   <aside><h2>Letzte 7 Tage</h2><div class="week" role="img" aria-label="Übeminuten: ${week.map((x) => x.join(" ")).join(", ")}">${week.map(([n, m]) => `<div><em>${m || ""}</em><i class="${m < GOAL ? "low" : ""}" style="height:${m ? Math.max(6, m / max * 96) : 0}px"></i><span>${n}</span></div>`).join("")}</div><p class="mut">Gespielte Minuten je Tag, blass unter ${GOAL}. Kurz und täglich schlägt lang und selten.</p>
     ${persistent ? "" : '<p class="warn">Dieser Browser speichert nichts. Sichere deinen Stand in den Einstellungen.</p>'}</aside></section>
-  <footer class="wrap ver">Version 01.01.2027, 10:30 (366c34c)</footer>`;
+  <footer class="wrap ver">Version 01.01.2027, 10:50 (c060a3c)</footer>`;
   }
   function pfad() {
     if (V2.arg === "quellen") return sources();

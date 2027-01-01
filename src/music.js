@@ -36,7 +36,8 @@ export function keyName(song, p, names) {
   return noteName(p, names, same ? same.acc : isBlack(p) && lean ? lean : undefined)
 }
 
-// ---- Kurzschrift: "c4/1 d4/2:0.5 [c3/5 g3/1]:2 -:1 |"  Ton/Finger:Dauer in Vierteln ----
+// ---- Kurzschrift: "c4/1 d4/2:0.5 [c3/5 g3/1]:2 ~[c3/5 e3/3 g3/1]:4 -:1 |"  Ton/Finger:Dauer in Vierteln, ~ rollt den Akkord aufwärts ----
+export const ROLL = 0.066 // so viele Sekunden nach dem vorigen Ton lässt MuseScore beim Rollen den nächsten kommen
 const STEP = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, h: 11 }
 export function parsePitch(t) {
   const m = /^([a-h])(#|b)?(-?\d)$/.exec(t)
@@ -46,12 +47,12 @@ export function parsePitch(t) {
 export function parseLine(src, hand, spb, def = 1) {
   const out = []
   let t = 0
-  for (const tok of src.match(/\[[^\]]+\](?::[\d.]+)?|[^\s|]+/g) || []) {
-    const [, body, dur] = /^(\[[^\]]+\]|[^:]+)(?::([\d.]+))?$/.exec(tok)
-    const d = dur ? +dur : def
-    if (body !== '-') for (const n of body.replace(/[[\]]/g, '').split(/\s+/)) {
+  for (const tok of src.match(/~?\[[^\]]+\](?::[\d.]+)?|[^\s|]+/g) || []) {
+    const [, body, dur] = /^(~?\[[^\]]+\]|[^:]+)(?::([\d.]+))?$/.exec(tok)
+    const d = dur ? +dur : def, late = body[0] === '~' ? ROLL : 0
+    if (body !== '-') for (const [i, n] of body.replace(/[~[\]]/g, '').split(/\s+/).entries()) {
       const [k, f] = n.split('/')
-      out.push({ p: parsePitch(k), s: t * spb, e: (t + d) * spb - 0.01, h: hand, q: d, ...(f ? { lock: +f } : {}) })
+      out.push({ p: parsePitch(k), s: t * spb + i * late, e: (t + d) * spb - 0.01, h: hand, q: d, ...(f ? { lock: +f } : {}) })
     }
     t += d
   }
@@ -220,7 +221,6 @@ export function parseXml(text) {
 }
 
 // ---- Gerollte Akkorde: die Schlange vor dem Akkord ----
-const ROLL = 0.066 // so viele Sekunden nach dem vorigen Ton lässt MuseScore den nächsten kommen
 /** Wie viel später als der Akkord jeder Ton mit Schlange kommt. Nur eine gemeinsame Nummer verbindet beide Systeme zu einer langen Schlange. s = Sekunden je Viertel. */
 function arpeggios(ns, s) {
   const by = new Map(), late = new Map()

@@ -628,7 +628,29 @@ async function arpeggio() {
   s = await seen(); ok(s.r === '48.55 64.67.72 -72.67.64 48.55.64.67.72' && s.g === '5,5,5' && s.gap === 66, 'Schlange aus MusicXML: je Hand, abwärts und durch beide Systeme', JSON.stringify(s))
   ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
 }
-const all = { arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
+// Rollen üben: die Lektion und die gerollten Muster im Endlosmodus. Wer den Akkord auf einen Schlag greift, macht keinen Fehler.
+async function rolling() {
+  const p = await page(), sizes = () => p.evaluate(() => window.__player.state.groups.map(g => g.notes.length).join())
+  await p.goto(url + '#lektion-w4'); await p.waitForSelector('.les'); ok(await p.locator('.dr').count() === 4 && (await p.locator('.fig .tip text').allTextContents()).join('') === '125', 'Lektion „Gerollter Akkord“ mit Bild und vier Übungen'); await p.pic('rollen-lektion')
+  await p.click('.dr >> nth=2 >> text=Im Tempo'); await p.waitForSelector('.player'); ok(await sizes() === '3,3,3,3,3', 'Jede gerollte Dezime ist ein Griff', await sizes()); await p.pic('rollen-dezime')
+  await p.click('#pl-play'); await robot(p); await p.waitForSelector('.result'); ok(await p.textContent('.result .big') === '100 %' && await p.locator('text=Übung geschafft').count() === 1, 'Dezimen gerollt: geschafft', await p.textContent('.result .big')); await p.click('.result >> text=Fertig')
+  await p.click('.dr >> nth=3 >> text=Im Tempo'); await p.waitForSelector('.player'); await p.click('#pl-play')
+  await p.evaluate(() => new Promise(res => { const done = new Set(), f = () => { const s = window.__player?.state; if (!s || document.querySelector('.result')) return res(); for (const g of s.groups) if (!done.has(g) && s.t >= g.s) { done.add(g); for (const n of g.notes) { key(n.p); setTimeout(() => key(n.p, false), 60) } } setTimeout(f, 8) }; f() }))
+  await p.waitForSelector('.result'); ok(await p.textContent('.result .big') === '100 %', 'Auf einen Schlag gegriffen zählt genauso', await p.textContent('.result .big')); await p.click('.result >> text=Fertig')
+  // Endlos mit beiden Händen und Akkorden: Nach dem Choral wählt der Zufall das gerollte Muster
+  await p.goto(url + '#heute'); await p.evaluate(() => { let n = 0; Math.random = () => (n++ === 2 ? 0 : 0.9) })
+  await p.click('[data-a=endlos]'); await p.waitForSelector('.tune'); for (const [k, v] of [['mode', 'warten'], ['hand', 'B'], ['kind', 'chord']]) await p.click(`.tune [data-${k}=${v}]`)
+  const grip = () => p.evaluate(async () => { const st = () => window.__player.state; while (!st().groups[st().gi]) await new Promise(requestAnimationFrame); const ns = st().groups[st().gi].notes; for (const n of ns) key(n.p); await new Promise(r => setTimeout(r, 70)); for (const n of ns) key(n.p, false); return ns.filter(n => n.roll).length })
+  let n = 0, got = 0; while (n++ < 40 && !got) got = await grip()
+  ok(got === 6, 'Endlos: ein gerollter Griff mit beiden Händen kommt dran', `nach ${n - 1} Griffen`)
+  const sign = await p.evaluate(() => { const f = window.__player.flow, q = f.at(window.__player.state.t + 0.1); return f.sign(q).join() + ' / ' + f.name(q) }); ok(/^Gerollt \/ C-Dur, Gerollt$/.test(sign), 'Das Schild sagt, dass gerollt wird', sign)
+  await p.click('#pl-staff'); await p.waitForTimeout(700); await p.pic('endlos-gerollt')
+  await p.click('.tune [data-mode=tempo]'); await p.evaluate(() => { for (const x of [...window.__player.state.need]) key(x) })
+  const res = await p.evaluate(() => new Promise(res => { const done = new Set(), end = performance.now() + 7000, f = () => { const s = window.__player.state; if (performance.now() > end) return res([s.run.hit.size, s.run.miss.size, s.run.extra.length, s.groups.filter(g => g.s < s.t - 0.5 && g.s > s.run.from - 0.02).every(g => g.notes.every(n => n.roll))]); for (const g of s.groups) for (const n of g.notes) if (!done.has(n.i) && !s.run.hit.has(n.i) && n.s > s.run.from - 0.02 && s.t >= n.s) { done.add(n.i); key(n.p); setTimeout(() => key(n.p, false), 200) } setTimeout(f, 8) }; f() }))
+  ok(res[0] >= 18 && !res[1] && !res[2] && res[3], 'Gerollt im Tempo: alles getroffen', res.join())
+  ok(!p.errs.length, 'keine Skriptfehler', p.errs.join(' | '))
+}
+const all = { rolling, arpeggio, grips, spot, today, why, redo, flows, workshop, files, small, header, fingers, onward, leaves, scrub, beat, labels, endless, bars, way, tune }
 const want = process.argv.slice(2)
 if (want.length) for (const k of Object.keys(all)) if (!want.includes(k)) delete all[k]
 const limit = (f, ms) => Promise.race([f(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit überschritten')), ms))])
